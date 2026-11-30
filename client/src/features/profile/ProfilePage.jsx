@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   User,
@@ -14,6 +15,9 @@ import {
   Eye,
   EyeOff,
   Info,
+  BookOpen,
+  ChevronDown,
+  AlertTriangle,
 } from 'lucide-react';
 import useAuth from '../../hooks/useAuth';
 import api from '../../services/api';
@@ -48,6 +52,13 @@ const ProfilePage = () => {
   const [passwordError, setPasswordError] = useState('');
   const [savingAll, setSavingAll] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [courses, setCourses] = useState([]);
+  const [leavingCourse, setLeavingCourse] = useState('');
+  const [courseLeaveConfirmation, setCourseLeaveConfirmation] = useState(null);
+  const [courseLeaveError, setCourseLeaveError] = useState('');
+  const [courseLeaveModalVisible, setCourseLeaveModalVisible] = useState(false);
+  const [expandedCourseIds, setExpandedCourseIds] = useState(() => new Set());
+  const courseLeaveCloseTimerRef = useRef(null);
 
   const deletePhrase = 'borrar mi cuenta';
   const passwordsMatch = passwords.new.length > 0 && passwords.new === passwords.confirm;
@@ -70,6 +81,64 @@ const ProfilePage = () => {
       phone: user?.phone || '',
     });
   }, [user]);
+
+  useEffect(() => {
+    api.get('/courses').then((response) => setCourses(response.data?.data || [])).catch(() => {});
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (courseLeaveCloseTimerRef.current) clearTimeout(courseLeaveCloseTimerRef.current);
+    },
+    []
+  );
+
+  const enrolledCourses = useMemo(() => {
+    const enrolled = new Set((user?.cursos || []).map((id) => String(id).toLowerCase()));
+    return courses.filter((course) => enrolled.has(String(course.courseId || course.subjectId).toLowerCase()));
+  }, [courses, user?.cursos]);
+
+  const toggleCourseDetails = (courseId) => {
+    setExpandedCourseIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(courseId)) next.delete(courseId);
+      else next.add(courseId);
+      return next;
+    });
+  };
+
+  const openCourseLeaveModal = (course) => {
+    if (courseLeaveCloseTimerRef.current) {
+      clearTimeout(courseLeaveCloseTimerRef.current);
+      courseLeaveCloseTimerRef.current = null;
+    }
+    setCourseLeaveConfirmation(course);
+    setCourseLeaveError('');
+    setCourseLeaveModalVisible(false);
+    requestAnimationFrame(() => setCourseLeaveModalVisible(true));
+  };
+
+  const closeCourseLeaveModal = (afterClose) => {
+    setCourseLeaveModalVisible(false);
+    if (courseLeaveCloseTimerRef.current) clearTimeout(courseLeaveCloseTimerRef.current);
+    courseLeaveCloseTimerRef.current = setTimeout(() => {
+      setCourseLeaveConfirmation(null);
+      setCourseLeaveError('');
+      courseLeaveCloseTimerRef.current = null;
+      afterClose?.();
+    }, 220);
+  };
+
+  const leaveCourse = async (courseId) => {
+    setLeavingCourse(courseId);
+    setCourseLeaveError('');
+    try {
+      await api.delete(`/courses/${courseId}/membership`);
+      updateUser({ ...user, cursos: (user?.cursos || []).filter((id) => String(id).toLowerCase() !== courseId.toLowerCase()) });
+      closeCourseLeaveModal(() => openSuccessModal('Te retiraste del curso.'));
+    } catch (err) { setCourseLeaveError(err.response?.data?.message || 'No se pudo salir del curso.'); }
+    finally { setLeavingCourse(''); }
+  };
 
   const handleProfileChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
@@ -225,6 +294,100 @@ const ProfilePage = () => {
               </div>
             </div>
           </div>
+
+          {roleLabel === 'ESTUDIANTE' && (
+            <section className="bg-white rounded-[2.5rem] p-6 sm:p-8 shadow-sm border border-gray-100">
+              <h3 className="text-xl font-extrabold text-gray-900 flex items-center gap-2 mb-4">
+                <BookOpen className="text-purple-600" />
+                Mis cursos
+              </h3>
+              {enrolledCourses.length ? (
+                <div className="space-y-3">
+                  {enrolledCourses.map((course) => {
+                    const courseId = course.courseId || course.subjectId;
+                    const normalizedCourseId = String(courseId).trim().toLowerCase();
+                    const children = courses.filter(
+                      (item) =>
+                        String(item.parentCourseId || '').trim().toLowerCase() === normalizedCourseId
+                    );
+                    const isExpanded = expandedCourseIds.has(courseId);
+
+                    return (
+                      <article
+                        key={courseId}
+                        className="rounded-2xl bg-purple-50/60 border border-purple-100 p-4"
+                      >
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => toggleCourseDetails(courseId)}
+                          className="w-full flex items-center justify-between gap-3 text-left"
+                        >
+                          <span className="font-extrabold text-gray-900">{course.name}</span>
+                          <ChevronDown
+                            size={20}
+                            className={`shrink-0 text-purple-600 transition-transform ${
+                              isExpanded ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+
+                        <div
+                          aria-hidden={!isExpanded}
+                          className={`grid transition-all duration-300 ease-in-out ${
+                            isExpanded
+                              ? 'mt-4 grid-rows-[1fr] opacity-100'
+                              : 'mt-0 grid-rows-[0fr] opacity-0 pointer-events-none'
+                          }`}
+                        >
+                          <div className="min-h-0 overflow-hidden">
+                            <div className="border-t border-purple-100 pt-4 space-y-4">
+                              <div>
+                                <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">
+                                  Descripción
+                                </p>
+                                <p className="mt-1 text-sm text-gray-600">
+                                  {course.description || 'Este curso no tiene descripción.'}
+                                </p>
+                              </div>
+
+                              <div>
+                                <p className="text-[10px] font-black uppercase tracking-widest text-gray-400">
+                                  Subcursos
+                                </p>
+                                {children.length ? (
+                                  <ul className="mt-1 space-y-1 text-sm text-gray-700">
+                                    {children.map((child) => (
+                                      <li key={child.courseId || child.subjectId}>{child.name}</li>
+                                    ))}
+                                  </ul>
+                                ) : (
+                                  <p className="mt-1 text-sm text-gray-500">No tiene subcursos.</p>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                disabled={leavingCourse === courseId}
+                                tabIndex={isExpanded ? 0 : -1}
+                                onClick={() => openCourseLeaveModal(course)}
+                                className="inline-flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-60"
+                              >
+                                <AlertTriangle size={14} />
+                                {leavingCourse === courseId ? 'Saliendo…' : 'Salir del curso'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500">No tienes cursos activos.</p>
+              )}
+            </section>
+          )}
 
           <div className="bg-white rounded-[2.5rem] p-8 sm:p-10 shadow-sm border border-gray-100">
             <h3 className="text-2xl font-extrabold text-gray-900 mb-8 tracking-tight flex items-center gap-3">
@@ -409,7 +572,7 @@ const ProfilePage = () => {
           <div className="bg-red-50/50 rounded-[2.5rem] p-8 sm:p-10 border border-red-100 shadow-sm">
             <h3 className="text-2xl font-extrabold text-red-600 mb-6 tracking-tight flex items-center gap-3">
               <Trash2 size={28} />
-              Zona de Peligro
+              Eliminar Cuenta
             </h3>
             <p className="text-red-900/60 font-medium mb-8 leading-relaxed">
               Si eliminas tu cuenta, todos tus datos, progreso y documentos asociados al Proyecto
@@ -425,6 +588,62 @@ const ProfilePage = () => {
           </div>
         </div>
       </div>
+
+      {courseLeaveConfirmation && createPortal(
+        <div
+          aria-hidden={!courseLeaveModalVisible}
+          className={`fixed inset-0 z-[140] flex items-center justify-center p-4 transition-all duration-200 ${
+            courseLeaveModalVisible
+              ? 'bg-gray-900/60 backdrop-blur-sm opacity-100'
+              : 'pointer-events-none bg-gray-900/0 opacity-0'
+          }`}
+        >
+          <div
+            className={`bg-white rounded-[2rem] p-6 sm:p-8 max-w-md w-full shadow-2xl border border-amber-100 transform transition-all duration-200 ${
+              courseLeaveModalVisible
+                ? 'scale-100 translate-y-0 opacity-100'
+                : 'scale-95 translate-y-2 opacity-0'
+            }`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="course-leave-title"
+          >
+            <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-5">
+              <Info size={26} />
+            </div>
+            <h3 id="course-leave-title" className="text-2xl font-black text-gray-900 tracking-tight">
+              ¿Salir de {courseLeaveConfirmation.name}?
+            </h3>
+            <p className="mt-3 text-gray-600 font-medium leading-relaxed">
+              Si sales de este curso, perderás acceso a todas las clases y recursos que incluye. ¿Deseas continuar?
+            </p>
+            {courseLeaveError && (
+              <p className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700">
+                {courseLeaveError}
+              </p>
+            )}
+            <div className="mt-6 flex flex-col-reverse sm:flex-row gap-3">
+              <button
+                type="button"
+                disabled={Boolean(leavingCourse)}
+                onClick={() => closeCourseLeaveModal()}
+                className="flex-1 rounded-xl bg-gray-100 px-4 py-3 font-bold text-gray-700 hover:bg-gray-200 disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(leavingCourse)}
+                onClick={() => leaveCourse(courseLeaveConfirmation.courseId || courseLeaveConfirmation.subjectId)}
+                className="flex-1 rounded-xl bg-red-600 px-4 py-3 font-bold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {leavingCourse ? 'Saliendo…' : 'Sí, salir del curso'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {deleteModalMounted && (
         <div

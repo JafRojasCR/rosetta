@@ -23,6 +23,7 @@ import AdminPaymentsPage from '../features/admin/AdminPaymentsPage';
 import AdminStatsPage from '../features/admin/AdminStatsPage';
 import AdminUsersPage from '../features/admin/AdminUsersPage';
 import AdminSubjectsPage from '../features/admin/AdminSubjectsPage';
+import AdminCoursesPage from '../features/admin/AdminCoursesPage';
 import AdminQuestionsPage from '../features/admin/AdminQuestionsPage';
 import SettingsPage from '../features/settings/SettingsPage';
 import ProfilePage from '../features/profile/ProfilePage';
@@ -221,6 +222,7 @@ const AppRouter = () => {
           </ProtectedRoute>
         }
       />
+      <Route path="/admin/materias/cursos" element={<ProtectedRoute requiredRole="admin"><AdminCoursesPage /></ProtectedRoute>} />
       <Route
         path="/configuracion"
         element={

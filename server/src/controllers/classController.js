@@ -2,6 +2,7 @@ const Class = require('../models/Class');
 const Payment = require('../models/Payment');
 const Student = require('../models/Student');
 const Subject = require('../models/Subject');
+const Course = require('../models/Course');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const path = require('path');
@@ -73,16 +74,17 @@ const isClassUnlockedForStudent = async (cls, userEmail) => {
   if (!cls || !userEmail) return false;
   if (isClassUnlockedForUser(cls, userEmail)) return true;
 
-  const subjectId = String(cls?.subject?.subjectId || '').trim().toLowerCase();
-  if (!subjectId) return false;
+  const courseIds = (Array.isArray(cls?.courses) ? cls.courses.map((item) => item.courseId) : [])
+    .map((id) => String(id || '').trim().toLowerCase()).filter(Boolean);
+  if (!courseIds.length) return false;
 
   const [student, courseSubject] = await Promise.all([
     Student.findOne({ email: String(userEmail).toLowerCase() }).select('cursos').lean(),
-    Subject.findOne({ subjectId, isCourse: true }).select('_id').lean(),
+    Promise.all([Course.find({ courseId: { $in: courseIds } }).select('courseId').lean(), Subject.collection.find({ subjectId: { $in: courseIds }, isCourse: true }).project({ subjectId: 1 }).toArray()]),
   ]);
-
-  if (!courseSubject || !student || !Array.isArray(student.cursos)) return false;
-  return student.cursos.some((c) => String(c || '').trim().toLowerCase() === subjectId);
+  const validIds = new Set(courseSubject.flat().map((c) => String(c.courseId || c.subjectId).toLowerCase()));
+  if (!student || !Array.isArray(student.cursos)) return false;
+  return student.cursos.some((c) => validIds.has(String(c || '').trim().toLowerCase()));
 };
 
 const getRequestIp = (req = {}) => {
@@ -450,6 +452,7 @@ const normalizeClassPayload = (body = {}) => {
   if (payload.classStudents && typeof payload.classStudents === 'string') {
     payload.classStudents = safeJsonParse(payload.classStudents, []);
   }
+  if (payload.courses && typeof payload.courses === 'string') payload.courses = safeJsonParse(payload.courses, []);
 
   if (typeof payload.isPublic === 'string') {
     payload.isPublic = payload.isPublic === 'true';
@@ -460,6 +463,21 @@ const normalizeClassPayload = (body = {}) => {
   }
 
   return payload;
+};
+
+const resolveClassCategories = async (subjectId, courseIds = []) => {
+  const normalizedSubjectId = String(subjectId || '').trim().toLowerCase();
+  const normalizedCourseIds = [...new Set(courseIds.map((id) => String(id || '').trim().toLowerCase()).filter(Boolean))];
+  const [subject, courses, legacyCourses] = await Promise.all([
+    Subject.findOne({ subjectId: normalizedSubjectId, isCourse: { $ne: true } }).select('subjectId name').lean(),
+    Course.find({ courseId: { $in: normalizedCourseIds } }).select('courseId name').lean(),
+    Subject.collection.find({ subjectId: { $in: normalizedCourseIds }, isCourse: true }).project({ subjectId: 1, name: 1 }).toArray(),
+  ]);
+  const courseMap = new Map([...courses.map((item) => [item.courseId, item]), ...legacyCourses.map((item) => [item.subjectId, { courseId: item.subjectId, name: item.name }])]);
+  return {
+    subject: subject ? { subjectId: subject.subjectId, name: subject.name } : null,
+    courses: normalizedCourseIds.filter((id) => courseMap.has(id)).map((id) => ({ courseId: id, name: courseMap.get(id).name })),
+  };
 };
 
 const voteSchema = Joi.object({
@@ -505,6 +523,7 @@ const getClasses = async (req, res) => {
             canvaStorageProvider: 1,
             canvaStorageObjectKey: 1,
             subject: 1,
+            courses: 1,
             adminEmail: 1,
             classStudents: 1,
             createdAt: 1,
@@ -578,9 +597,10 @@ const createClass = async (req, res) => {
     canvaUrl: Joi.string().allow(null, '').optional(),
     canvaStorageObjectKey: Joi.string().allow('').optional(),
     subject: Joi.object({
-      subjectId: Joi.string().required(),
-      name: Joi.string().required(),
+      subjectId: Joi.string().trim().lowercase().required(),
+      name: Joi.string().trim().required(),
     }).required(),
+    courses: Joi.array().items(Joi.object({ courseId: Joi.string().trim().lowercase().required(), name: Joi.string().trim().required() })).default([]),
     adminEmail: Joi.string().email().optional(),
     classStudents: Joi.array()
       .items(
@@ -609,6 +629,12 @@ const createClass = async (req, res) => {
   try {
     const existing = await Class.findOne({ classCode: value.classCode });
     if (existing) return error(res, 'Ya existe una clase con ese código.', 409);
+
+    const categories = await resolveClassCategories(value.subject.subjectId, (value.courses || []).map((item) => item.courseId));
+    if (!categories.subject) return error(res, 'Selecciona una materia válida para la clase.', 400);
+    if (categories.courses.length !== new Set((value.courses || []).map((item) => String(item.courseId).toLowerCase())).size) {
+      return error(res, 'Uno o más cursos seleccionados no existen.', 400);
+    }
 
     let recordingUrl = value.recordingUrl || null;
     let recordingStorageObjectKey = String(value.recordingStorageObjectKey || '').trim();
@@ -662,6 +688,8 @@ const createClass = async (req, res) => {
 
     const cls = await Class.create({
       ...value,
+      subject: categories.subject,
+      courses: categories.courses,
       recordingUrl,
       recordingStorageProvider,
       recordingStorageObjectKey,
@@ -748,9 +776,10 @@ const updateClass = async (req, res) => {
     canvaUrl: Joi.string().allow(null, '').optional(),
     canvaStorageObjectKey: Joi.string().allow('').optional(),
     subject: Joi.object({
-      subjectId: Joi.string().required(),
-      name: Joi.string().required(),
-    }).optional(),
+      subjectId: Joi.string().trim().lowercase().required(),
+      name: Joi.string().trim().required(),
+    }).required(),
+    courses: Joi.array().items(Joi.object({ courseId: Joi.string().trim().lowercase().required(), name: Joi.string().trim().required() })).optional(),
     adminEmail: Joi.string().email().optional(),
     classStudents: Joi.array()
       .items(
@@ -781,6 +810,13 @@ const updateClass = async (req, res) => {
     if (!existingClass) return error(res, 'Clase no encontrada.', 404);
 
     const updateData = { ...value };
+    const categories = await resolveClassCategories(value.subject.subjectId, (value.courses || []).map((item) => item.courseId));
+    if (!categories.subject) return error(res, 'Selecciona una materia válida para la clase.', 400);
+    if (Array.isArray(value.courses) && categories.courses.length !== new Set(value.courses.map((item) => String(item.courseId).toLowerCase())).size) {
+      return error(res, 'Uno o más cursos seleccionados no existen.', 400);
+    }
+    updateData.subject = categories.subject;
+    if (Array.isArray(value.courses)) updateData.courses = categories.courses;
         if (Array.isArray(updateData.classStudents)) {
           const voteByEmail = (existingClass.classStudents || []).reduce((accumulator, entry) => {
             const email = String(entry?.student?.email || '').toLowerCase();

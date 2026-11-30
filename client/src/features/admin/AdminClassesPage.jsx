@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   BookOpen,
   Calendar,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Edit3,
@@ -28,6 +29,7 @@ import CustomSelectMenu from '../../components/CustomSelectMenu';
 import FloatingCalendarButton from '../../components/FloatingCalendarButton';
 import CustomVideoPlayer from '../../components/CustomVideoPlayer';
 import { uploadToSignedUrl } from '../../services/directUpload';
+import { getCourseAndDescendantIds } from '../../utils/courseHierarchy';
 
 const MODAL_EXIT_ANIMATION_MS = 220;
 
@@ -82,6 +84,7 @@ const INITIAL_FORM = {
   title: '',
   description: '',
   subjectId: '',
+  courseIds: [],
   date: '',
   order: '01',
   price: '',
@@ -135,6 +138,7 @@ const AdminClassesPage = () => {
   const navigate = useNavigate();
   const [isVisible, setIsVisible] = useState(false);
   const [subjects, setSubjects] = useState([]);
+  const [courses, setCourses] = useState([]);
   const [students, setStudents] = useState([]);
   const [classes, setClasses] = useState([]);
   const [form, setForm] = useState(INITIAL_FORM);
@@ -158,6 +162,7 @@ const AdminClassesPage = () => {
   const [viewerUrl, setViewerUrl] = useState('');
   const [viewerClosing, setViewerClosing] = useState(false);
   const [loadingVideoByClass, setLoadingVideoByClass] = useState({});
+  const [courseListExpanded, setCourseListExpanded] = useState(false);
   const datePickerRef = useRef(null);
   const viewerCloseTimerRef = useRef(null);
   const canUseDom = typeof document !== 'undefined';
@@ -197,14 +202,16 @@ const AdminClassesPage = () => {
     setError('');
 
     try {
-      const [subjectsResponse, studentsResponse, classesResponse] = await Promise.all([
+      const [subjectsResponse, studentsResponse, classesResponse, coursesResponse] = await Promise.all([
         api.get('/subjects'),
         api.get('/admin/students'),
         loadClasses(),
+        api.get('/courses'),
       ]);
 
-      const nextSubjects = subjectsResponse.data.data || [];
+      const nextSubjects = (subjectsResponse.data.data || []).filter((subject) => !subject.isCourse);
       setSubjects(nextSubjects);
+      setCourses(coursesResponse.data.data || []);
       setStudents(studentsResponse.data.data || []);
       setClasses(classesResponse);
 
@@ -213,7 +220,7 @@ const AdminClassesPage = () => {
         subjectId: prev.subjectId || nextSubjects?.[0]?.subjectId || '',
       }));
     } catch (requestError) {
-      setError('No se pudieron cargar las materias, estudiantes o clases.');
+      setError('No se pudieron cargar las materias, cursos, estudiantes o clases.');
     } finally {
       setLoading(false);
     }
@@ -253,13 +260,15 @@ const AdminClassesPage = () => {
     };
   }, [isDatePickerOpen]);
 
+  const classCodeCategoryId = form.subjectId;
+
   useEffect(() => {
     calculateOrderByDateAndSubject({
       date: form.date,
-      subjectId: form.subjectId,
+      subjectId: classCodeCategoryId,
       excludeClassCode: isEditing ? editingClassCode : '',
     });
-  }, [form.date, form.subjectId, isEditing, editingClassCode]);
+  }, [form.date, classCodeCategoryId, isEditing, editingClassCode]);
 
   const studentsByEmail = useMemo(() => {
     return students.reduce((accumulator, student) => {
@@ -292,9 +301,35 @@ const AdminClassesPage = () => {
   );
 
   const generatedClassCode = useMemo(
-    () => generateClassCode(form.subjectId, form.date, form.order),
-    [form.subjectId, form.date, form.order]
+    () => generateClassCode(classCodeCategoryId, form.date, form.order),
+    [classCodeCategoryId, form.date, form.order]
   );
+
+  const coursesByParent = useMemo(
+    () =>
+      courses.reduce((groups, course) => {
+        const parentId = String(course.parentCourseId || '').trim().toLowerCase();
+        groups.set(parentId, [...(groups.get(parentId) || []), course]);
+        return groups;
+      }, new Map()),
+    [courses]
+  );
+
+  const orderedCourses = useMemo(() => {
+    const flatten = (parentId = '', visited = new Set()) =>
+      (coursesByParent.get(parentId) || []).flatMap((course) => {
+        const courseId = String(course.courseId || '').trim().toLowerCase();
+        if (visited.has(courseId)) return [];
+        const nextVisited = new Set(visited);
+        nextVisited.add(courseId);
+        return [
+          { ...course, depth: visited.size },
+          ...flatten(courseId, nextVisited),
+        ];
+      });
+
+    return flatten();
+  }, [coursesByParent]);
 
   const calendarDays = useMemo(() => {
     const year = calendarViewDate.getFullYear();
@@ -408,9 +443,10 @@ const AdminClassesPage = () => {
   };
 
   const resetForm = (preserveDate = false) => {
+    const defaultSubjectId = subjects?.[0]?.subjectId || '';
     setForm((prev) => ({
       ...INITIAL_FORM,
-      subjectId: subjects?.[0]?.subjectId || '',
+      subjectId: defaultSubjectId,
       date: preserveDate ? prev.date : '',
     }));
   };
@@ -467,12 +503,12 @@ const AdminClassesPage = () => {
     setSuccess('');
 
     if (!form.title.trim() || !form.date || !form.subjectId || form.price === '') {
-      setError('Completa titulo, materia, fecha y monto.');
+      setError('Completa título, materia, fecha y monto.');
       return;
     }
 
     if (!selectedSubject) {
-      setError('Selecciona una materia valida.');
+      setError('Selecciona una materia válida.');
       return;
     }
 
@@ -546,13 +582,9 @@ const AdminClassesPage = () => {
       payload.append('date', form.date);
       payload.append('price', String(numericPrice));
       payload.append('canvaUrl', form.canvaUrl.trim());
-      payload.append(
-        'subject',
-        JSON.stringify({
-          subjectId: form.subjectId,
-          name: selectedSubject.name,
-        })
-      );
+      payload.append('subject', JSON.stringify({ subjectId: selectedSubject.subjectId, name: selectedSubject.name }));
+      const selectedCourses = (form.courseIds || []).map((id) => courses.find((course) => course.courseId === id)).filter(Boolean).map((course) => ({ courseId: course.courseId, name: course.name }));
+      payload.append('courses', JSON.stringify(selectedCourses));
       payload.append('classStudents', JSON.stringify(classStudentsEntries));
 
       if (form.recordingFile) {
@@ -592,7 +624,7 @@ const AdminClassesPage = () => {
       if (form.date) {
         await calculateOrderByDateAndSubject({
           date: form.date,
-          subjectId: form.subjectId,
+          subjectId: classCodeCategoryId,
         });
       }
     } catch (requestError) {
@@ -616,6 +648,7 @@ const AdminClassesPage = () => {
       title: cls.title || '',
       description: cls.description || '',
       subjectId: cls.subject?.subjectId || '',
+      courseIds: (cls.courses || []).map((item) => item.courseId).filter(Boolean),
       date: toDateInputValue(cls.date),
       order: getOrderFromClassCode(cls.classCode),
       price: cls.price ?? '',
@@ -814,18 +847,86 @@ const AdminClassesPage = () => {
                   </label>
                   <CustomSelectMenu
                     value={form.subjectId}
-                    onChange={(nextValue) => {
-                      setForm((prev) => ({ ...prev, subjectId: nextValue }));
-                    }}
+                    onChange={(nextValue) => setForm((prev) => ({ ...prev, subjectId: nextValue }))}
                     options={subjectOptions}
                     placeholder={subjects.length === 0 ? 'No hay materias' : 'Selecciona una materia'}
                     disabled={subjects.length === 0}
                   />
-                  {selectedSubject?.isCourse && (
-                    <p className="text-xs font-semibold text-purple-700 bg-purple-50 border border-purple-100 rounded-xl px-3 py-2">
-                      Esta materia es un Curso: los estudiantes inscritos en este curso tendrán acceso automático a la clase, y otros estudiantes aún podrán pagarla individualmente.
-                    </p>
-                  )}
+                  <div className="mt-3 rounded-xl border border-gray-100 bg-gray-50 p-3">
+                    <button
+                      type="button"
+                      aria-expanded={courseListExpanded}
+                      aria-controls="class-course-unlock-list"
+                      onClick={() => setCourseListExpanded((expanded) => !expanded)}
+                      className="w-full flex items-center justify-between gap-3 text-left"
+                    >
+                      <span>
+                        <span className="block text-[10px] font-black uppercase tracking-widest text-gray-500">
+                          Cursos que desbloquean esta clase
+                        </span>
+                        <span className="block mt-1 text-xs font-medium text-gray-500">
+                          {(form.courseIds || []).length
+                            ? `${(form.courseIds || []).length} curso(s) seleccionado(s)`
+                            : 'Opcional · Selecciona los cursos'}
+                        </span>
+                      </span>
+                      <ChevronDown
+                        size={18}
+                        className={`shrink-0 text-purple-600 transition-transform duration-300 ${
+                          courseListExpanded ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    <div
+                      id="class-course-unlock-list"
+                      aria-hidden={!courseListExpanded}
+                      className={`grid transition-all duration-300 ease-in-out ${
+                        courseListExpanded
+                          ? 'mt-3 grid-rows-[1fr] opacity-100'
+                          : 'mt-0 grid-rows-[0fr] opacity-0 pointer-events-none'
+                      }`}
+                    >
+                      <div className="min-h-0 overflow-hidden">
+                        <div className="border-t border-gray-200 pt-3 space-y-2">
+                          {orderedCourses.length ? (
+                            orderedCourses.map((course) => (
+                              <label
+                                key={course.courseId}
+                                className="flex items-center gap-2 text-sm font-semibold text-gray-700"
+                                style={{ paddingLeft: `${course.depth * 12}px` }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={(form.courseIds || []).includes(course.courseId)}
+                                  onChange={(event) => {
+                                    const shouldSelect = event.target.checked;
+                                    const relatedCourseIds = getCourseAndDescendantIds(courses, course.courseId);
+                                    setForm((prev) => {
+                                      const selectedCourseIds = new Set(
+                                        (prev.courseIds || []).map((id) => String(id).trim().toLowerCase())
+                                      );
+                                      relatedCourseIds.forEach((courseId) => {
+                                        if (shouldSelect) selectedCourseIds.add(courseId);
+                                        else selectedCourseIds.delete(courseId);
+                                      });
+                                      return { ...prev, courseIds: [...selectedCourseIds] };
+                                    });
+                                  }}
+                                  className="accent-purple-600"
+                                  tabIndex={courseListExpanded ? 0 : -1}
+                                />
+                                {course.parentCourseId && <span className="text-purple-500">↳</span>}
+                                {course.name}
+                              </label>
+                            ))
+                          ) : (
+                            <p className="text-xs text-gray-500">No hay cursos disponibles.</p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="md:col-span-2 space-y-2">
@@ -1198,6 +1299,9 @@ const AdminClassesPage = () => {
 
                   <div className="mt-3 text-xs font-semibold text-gray-500 flex flex-wrap gap-x-4 gap-y-1">
                     <span>{cls.subject?.name || 'Sin materia'}</span>
+                    {cls.courses?.length > 0 && (
+                      <span className="text-purple-600">Forma parte de un curso</span>
+                    )}
                     <span className="inline-flex items-center gap-1" title="Monto">
                       <DollarSign size={14} className="text-emerald-600" />
                       {cls.price}

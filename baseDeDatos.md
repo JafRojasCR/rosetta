@@ -9,6 +9,7 @@ Tablas/colecciones principales (correspondencia con modelos):
 - `clase` → `Class` (modelo `server/src/models/Class.js`)
 - `pago` → `Payment` (modelo `server/src/models/Payment.js`)
 - `materia` → `Subject` (modelo `server/src/models/Subject.js`)
+- `curso` → `Course` (modelo `server/src/models/Course.js`)
 - `recurso` → `Document` (modelo `server/src/models/Document.js`)
 
 Relaciones entre tablas (en modelo no relacional):
@@ -64,10 +65,13 @@ const classSchema = new mongoose.Schema({
   date: Date,
   price: Number,
   recordingUrl: String,
-  subject: { subjectId: String, name: String },
+  subject: { subjectId: { type: String, required: true }, name: { type: String, required: true } },
+  courses: [{ courseId: String, name: String }],
   classStudents: [{ student: { id: { type: mongoose.Schema.Types.ObjectId, ref: 'Student' }, email: String, name: String }, type: String }]
 }, { timestamps: true });
 ```
+
+Cada clase pertenece obligatoriamente a una sola materia, guardada en `subject`. Puede tener cero o más cursos asociados en `courses`.
 
 - `Payment` (resumen):
 ```js
@@ -85,7 +89,7 @@ const paymentSchema = new mongoose.Schema({
 - `Subject` y `Document` (resúmenes):
 ```js
 const subjectSchema = new mongoose.Schema({ subjectId: String, name: String });
-const documentSchema = new mongoose.Schema({ docId: String, title: String, fileUrl: String, type: { type: String, enum: ['pdf','video'] } });
+const documentSchema = new mongoose.Schema({ docId: String, title: String, subject: { subjectId: String, name: String }, fileUrl: String, type: { type: String, enum: ['pdf','video'] } });
 ```
 
 Notas sobre scripts de creación:

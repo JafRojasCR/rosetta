@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, UploadCloud, FileText, Trash2 } from 'lucide-react';
+import { ArrowLeft, UploadCloud, FileText, Trash2, Edit3, Save, X, ChevronDown } from 'lucide-react';
 import api from '../../services/api';
 import CustomSelectMenu from '../../components/CustomSelectMenu';
 import FloatingExamButton from '../../components/FloatingExamButton';
 import { uploadToSignedUrl } from '../../services/directUpload';
+import { getCourseAndDescendantIds } from '../../utils/courseHierarchy';
 
 const AdminDocumentsPage = () => {
   const navigate = useNavigate();
@@ -13,17 +14,44 @@ const AdminDocumentsPage = () => {
     title: '',
     description: '',
     subjectId: '',
+    courseIds: [],
+    accessOpen: true,
   });
   const [subjects, setSubjects] = useState([]);
+  const [courses, setCourses] = useState([]);
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [loadingSubjects, setLoadingSubjects] = useState(false);
   const [documents, setDocuments] = useState([]);
   const [loadingDocuments, setLoadingDocuments] = useState(false);
   const [deletingDocId, setDeletingDocId] = useState('');
+  const [editingDocument, setEditingDocument] = useState(null);
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [courseListExpanded, setCourseListExpanded] = useState(false);
+
+  const orderedCourses = useMemo(() => {
+    const coursesByParent = courses.reduce((groups, course) => {
+      const parentId = String(course.parentCourseId || '').trim().toLowerCase();
+      groups.set(parentId, [...(groups.get(parentId) || []), course]);
+      return groups;
+    }, new Map());
+
+    const flatten = (parentId = '', visited = new Set()) =>
+      (coursesByParent.get(parentId) || []).flatMap((course) => {
+        const courseId = String(course.courseId || '').trim().toLowerCase();
+        if (visited.has(courseId)) return [];
+        const nextVisited = new Set(visited);
+        nextVisited.add(courseId);
+        return [
+          { ...course, depth: visited.size },
+          ...flatten(courseId, nextVisited),
+        ];
+      });
+
+    return flatten();
+  }, [courses]);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setIsVisible(true));
@@ -34,8 +62,9 @@ const AdminDocumentsPage = () => {
     const fetchSubjects = async () => {
       setLoadingSubjects(true);
       try {
-        const response = await api.get('/subjects');
-        setSubjects(response.data.data || []);
+        const [response, coursesResponse] = await Promise.all([api.get('/subjects'), api.get('/courses')]);
+        setSubjects((response.data.data || []).filter((subject) => !subject.isCourse));
+        setCourses(coursesResponse.data.data || []);
       } catch (err) {
         setError('No se pudieron cargar las materias.');
       } finally {
@@ -70,6 +99,27 @@ const AdminDocumentsPage = () => {
     setFile(event.target.files?.[0] || null);
   };
 
+  const resetForm = () => {
+    setEditingDocument(null);
+    setForm({ title: '', description: '', subjectId: '', courseIds: [], accessOpen: true });
+    setFile(null);
+  };
+
+  const startEditDocument = (doc) => {
+    setEditingDocument(doc);
+    setForm({
+      title: doc.title || '',
+      description: doc.description || '',
+      subjectId: doc.subject?.subjectId || '',
+      courseIds: (doc.courses || []).map((course) => course.courseId).filter(Boolean),
+      accessOpen: Boolean(doc.accessOpen),
+    });
+    setFile(null);
+    setError('');
+    setSuccess('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError('');
@@ -77,74 +127,89 @@ const AdminDocumentsPage = () => {
 
     const selectedSubject = subjects.find((subject) => subject.subjectId === form.subjectId);
 
-    if (!form.title || !form.subjectId || !selectedSubject || !file) {
-      setError('Completa todos los campos obligatorios y adjunta un archivo.');
+    if (!form.title.trim() || (!file && !editingDocument) || (form.subjectId && !selectedSubject)) {
+      setError('Completa el título y adjunta un archivo para crear el recurso.');
       return;
     }
 
     setLoading(true);
     setUploadProgress(0);
     try {
-      const initResponse = await api.post('/documents/upload/init', {
-        fileName: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        fileSize: file.size,
-      });
+      let uploadedObjectKey = '';
+      if (file) {
+        const mimeType = file.type || 'application/octet-stream';
+        const initResponse = await api.post('/documents/upload/init', {
+          fileName: file.name,
+          mimeType,
+          fileSize: file.size,
+        });
 
-      const uploadUrl = initResponse.data?.data?.uploadUrl;
-      const objectKey = String(initResponse.data?.data?.objectKey || '').trim();
-      if (!uploadUrl) {
-        throw new Error('No se pudo iniciar la carga directa del recurso en GCS.');
+        const uploadUrl = initResponse.data?.data?.uploadUrl;
+        const objectKey = String(initResponse.data?.data?.objectKey || '').trim();
+        if (!uploadUrl) {
+          throw new Error('No se pudo iniciar la carga directa del recurso en GCS.');
+        }
+
+        if (!objectKey) {
+          throw new Error('No se obtuvo la llave del archivo en GCS.');
+        }
+
+        setUploadProgress(5);
+
+        await uploadToSignedUrl({
+          uploadUrl,
+          file,
+          mimeType,
+          onProgress: ({ loaded, total }) => {
+            if (!total || total <= 0) return;
+            const percent = Math.round((loaded * 85) / total) + 5;
+            setUploadProgress(Math.max(5, Math.min(90, percent)));
+          },
+        });
+
+        setUploadProgress((prev) => Math.max(prev, 90));
+
+        const completeResponse = await api.post('/documents/upload/complete', {
+          objectKey,
+          mimeType,
+        });
+        setUploadProgress((prev) => Math.max(prev, 95));
+
+        uploadedObjectKey = String(completeResponse.data?.data?.objectKey || '').trim();
+        if (!uploadedObjectKey) {
+          throw new Error('No se pudo confirmar el archivo en GCS.');
+        }
       }
 
-      if (!objectKey) {
-        throw new Error('No se obtuvo la llave del archivo en GCS.');
-      }
-
-      setUploadProgress(5);
-
-      await uploadToSignedUrl({
-        uploadUrl,
-        file,
-        mimeType: file.type || 'application/octet-stream',
-        onProgress: ({ loaded, total }) => {
-          if (!total || total <= 0) return;
-          // 5-90% reserved for actual bytes uploaded to GCS
-          const percent = Math.round((loaded * 85) / total) + 5;
-          setUploadProgress(Math.max(5, Math.min(90, percent)));
-        },
-      });
-
-      setUploadProgress((prev) => Math.max(prev, 90));
-
-      const completeResponse = await api.post('/documents/upload/complete', {
-        objectKey,
-        mimeType: file.type || 'application/octet-stream',
-      });
-      setUploadProgress((prev) => Math.max(prev, 95));
-
-      const uploadedObjectKey = String(completeResponse.data?.data?.objectKey || '').trim();
-      if (!uploadedObjectKey) {
-        throw new Error('No se pudo confirmar el archivo en GCS.');
-      }
-
-      await api.post('/documents', {
+      const documentData = {
         title: form.title.trim(),
         description: form.description.trim(),
-        subject: {
-          subjectId: form.subjectId.trim(),
-          name: selectedSubject.name,
-        },
-        storageObjectKey: uploadedObjectKey,
-        storageProvider: 'gcs',
-        mimeType: file.type || 'application/octet-stream',
-      });
+        subject: selectedSubject ? { subjectId: selectedSubject.subjectId, name: selectedSubject.name } : undefined,
+        courses: (form.courseIds || []).map((courseId) => courses.find((course) => course.courseId === courseId)).filter(Boolean).map((course) => ({ courseId: course.courseId, name: course.name })),
+        accessOpen: Boolean(form.accessOpen),
+      };
+
+      if (editingDocument) {
+        documentData.subject = selectedSubject ? { subjectId: selectedSubject.subjectId, name: selectedSubject.name } : null;
+        if (uploadedObjectKey) {
+          documentData.storageObjectKey = uploadedObjectKey;
+          documentData.storageProvider = 'gcs';
+          documentData.mimeType = file.type || 'application/octet-stream';
+        }
+        await api.put(`/documents/${editingDocument.docId}`, documentData);
+      } else {
+        await api.post('/documents', {
+          ...documentData,
+          storageObjectKey: uploadedObjectKey,
+          storageProvider: 'gcs',
+          mimeType: file.type || 'application/octet-stream',
+        });
+      }
 
       setUploadProgress(100);
 
-      setSuccess('Recurso cargado correctamente.');
-      setForm({ title: '', description: '', subjectId: '' });
-      setFile(null);
+      setSuccess(editingDocument ? 'Recurso actualizado correctamente.' : 'Recurso cargado correctamente.');
+      resetForm();
       await fetchDocuments();
     } catch (err) {
       setError(err.response?.data?.message || 'Error al cargar el recurso.');
@@ -161,6 +226,7 @@ const AdminDocumentsPage = () => {
 
     try {
       await api.delete(`/documents/${docId}`);
+      if (editingDocument?.docId === docId) resetForm();
       setSuccess('Recurso eliminado correctamente.');
       await fetchDocuments();
     } catch (err) {
@@ -204,9 +270,13 @@ const AdminDocumentsPage = () => {
       <main className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-10 flex-1">
         <div className="bg-white rounded-[2.5rem] p-8 sm:p-10 shadow-sm border border-gray-100">
           <div className="mb-8">
-            <h2 className="text-xl font-extrabold text-gray-900">Carga de documentos</h2>
+            <h2 className="text-xl font-extrabold text-gray-900">
+              {editingDocument ? 'Editar recurso' : 'Carga de documentos'}
+            </h2>
             <p className="text-sm text-gray-500">
-              Carga recursos en PDF o video para tus estudiantes.
+              {editingDocument
+                ? 'Actualiza los datos, el acceso o reemplaza el archivo del recurso.'
+                : 'Carga recursos en PDF o video para tus estudiantes.'}
             </p>
           </div>
 
@@ -236,6 +306,83 @@ const AdminDocumentsPage = () => {
                   placeholder="Titulo del recurso"
                 />
               </div>
+
+              <div className="sm:col-span-2 rounded-2xl bg-gray-50 border border-gray-100 p-4">
+                <button
+                  type="button"
+                  aria-expanded={courseListExpanded}
+                  aria-controls="resource-course-unlock-list"
+                  onClick={() => setCourseListExpanded((expanded) => !expanded)}
+                  className="w-full flex items-center justify-between gap-3 text-left"
+                >
+                  <span>
+                    <span className="block text-xs font-black uppercase tracking-widest text-gray-500">
+                      Cursos para desbloquear
+                    </span>
+                    <span className="block mt-1 text-xs text-gray-500">
+                      {form.courseIds.length
+                        ? `${form.courseIds.length} curso(s) seleccionado(s)`
+                        : 'Basta con pertenecer a uno de los cursos seleccionados.'}
+                    </span>
+                  </span>
+                  <ChevronDown
+                    size={18}
+                    className={`shrink-0 text-purple-600 transition-transform duration-300 ${
+                      courseListExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                <div
+                  id="resource-course-unlock-list"
+                  aria-hidden={!courseListExpanded}
+                  className={`grid transition-all duration-300 ease-in-out ${
+                    courseListExpanded
+                      ? 'mt-3 grid-rows-[1fr] opacity-100'
+                      : 'mt-0 grid-rows-[0fr] opacity-0 pointer-events-none'
+                  }`}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <div className="border-t border-gray-200 pt-3 space-y-2">
+                      {orderedCourses.length ? (
+                        orderedCourses.map((course) => (
+                          <label
+                            key={course.courseId}
+                            className="flex items-center gap-2 text-sm font-semibold text-gray-700"
+                            style={{ paddingLeft: `${course.depth * 16}px` }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={form.courseIds.includes(course.courseId)}
+                              onChange={(event) => {
+                                const shouldSelect = event.target.checked;
+                                const relatedCourseIds = getCourseAndDescendantIds(courses, course.courseId);
+                                setForm((prev) => {
+                                  const selectedCourseIds = new Set(
+                                    prev.courseIds.map((id) => String(id).trim().toLowerCase())
+                                  );
+                                  relatedCourseIds.forEach((courseId) => {
+                                    if (shouldSelect) selectedCourseIds.add(courseId);
+                                    else selectedCourseIds.delete(courseId);
+                                  });
+                                  return { ...prev, courseIds: [...selectedCourseIds] };
+                                });
+                              }}
+                              className="accent-purple-600"
+                              tabIndex={courseListExpanded ? 0 : -1}
+                            />
+                            {course.depth > 0 && <span className="text-purple-500">↳</span>}
+                            {course.name}
+                          </label>
+                        ))
+                      ) : (
+                        <p className="text-xs text-gray-500">No hay cursos disponibles.</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-sm font-bold text-emerald-700 pt-2"><input type="checkbox" checked={form.accessOpen} onChange={(event) => setForm((prev) => ({ ...prev, accessOpen: event.target.checked }))} className="accent-emerald-600"/>Permitir acceso abierto incluso sin estar inscrito</label>
+              </div>
               <div className="space-y-2">
                 <label className="text-xs font-black text-gray-400 uppercase tracking-widest ml-1">
                   Materia
@@ -243,10 +390,7 @@ const AdminDocumentsPage = () => {
                 <CustomSelectMenu
                   value={form.subjectId}
                   onChange={(nextValue) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      subjectId: nextValue,
-                    }))
+                    setForm((prev) => ({ ...prev, subjectId: nextValue }))
                   }
                   options={subjects.map((subject) => ({
                     value: subject.subjectId,
@@ -286,7 +430,11 @@ const AdminDocumentsPage = () => {
                 <label className="flex-1 flex items-center gap-3 px-5 py-4 bg-gray-50 rounded-2xl border-2 border-dashed border-gray-200 hover:border-blue-300 cursor-pointer transition-all">
                   <FileText className="text-gray-400" />
                   <span className="text-sm font-semibold text-gray-600">
-                    {file ? file.name : 'Selecciona un archivo para subir'}
+                    {file
+                      ? file.name
+                      : editingDocument
+                        ? 'Conservar archivo actual o elegir uno nuevo'
+                        : 'Selecciona un archivo para subir'}
                   </span>
                   <input
                     type="file"
@@ -299,16 +447,33 @@ const AdminDocumentsPage = () => {
             </div>
 
             <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={loading}
-                className="bg-blue-600 text-white hover:bg-blue-700 px-10 py-4 rounded-2xl font-black shadow-xl shadow-blue-200 transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                {loading ? 'Subiendo...' : 'Subir recurso'}
-              </button>
+              <div className="flex gap-3">
+                {editingDocument && (
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    disabled={loading}
+                    className="px-5 py-4 rounded-2xl font-black text-gray-600 bg-gray-100 hover:bg-gray-200 transition-all disabled:opacity-60"
+                  >
+                    <span className="inline-flex items-center gap-2"><X size={16} />Cancelar</span>
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="bg-blue-600 text-white hover:bg-blue-700 px-8 py-4 rounded-2xl font-black shadow-xl shadow-blue-200 transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    {editingDocument ? <Save size={17} /> : <UploadCloud size={17} />}
+                    {loading
+                      ? file ? 'Subiendo...' : 'Guardando...'
+                      : editingDocument ? 'Guardar cambios' : 'Subir recurso'}
+                  </span>
+                </button>
+              </div>
             </div>
 
-            {(loading || uploadProgress > 0) && (
+            {file && (loading || uploadProgress > 0) && (
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
@@ -345,15 +510,26 @@ const AdminDocumentsPage = () => {
                         {doc.docId}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteDocument(doc.docId)}
-                      disabled={deletingDocId === doc.docId}
-                      className="w-9 h-9 rounded-xl bg-red-50 text-red-600 hover:bg-red-100 disabled:opacity-60 flex items-center justify-center"
-                      title="Eliminar"
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEditDocument(doc)}
+                        disabled={loading || deletingDocId === doc.docId}
+                        className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 hover:bg-blue-100 disabled:opacity-60 flex items-center justify-center"
+                        title="Editar"
+                      >
+                        <Edit3 size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDocument(doc.docId)}
+                        disabled={deletingDocId === doc.docId || loading}
+                        className="w-9 h-9 rounded-xl bg-red-50 text-red-600 hover:bg-red-100 disabled:opacity-60 flex items-center justify-center"
+                        title="Eliminar"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

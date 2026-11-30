@@ -1,4 +1,5 @@
 const Student = require('../models/Student');
+const Course = require('../models/Course');
 const Class = require('../models/Class');
 const Admin = require('../models/Admin');
 const Payment = require('../models/Payment');
@@ -143,8 +144,26 @@ const updateStudent = async (req, res) => {
   if (validationError) return error(res, validationError.details[0].message, 400);
 
   try {
+    let reservedCourseIds = [];
+    let previousCourseIds = [];
     if (Array.isArray(value.cursos)) {
       value.cursos = [...new Set(value.cursos.map((c) => String(c || '').trim().toLowerCase()).filter(Boolean))];
+      const currentStudent = await Student.findOne({ email: req.params.email }).select('cursos').lean();
+      const currentCourses = new Set((currentStudent?.cursos || []).map((id) => String(id).toLowerCase()));
+      previousCourseIds = [...currentCourses];
+      for (const courseId of value.cursos) {
+        if (currentCourses.has(courseId)) continue;
+        const course = await Course.findOne({ courseId }).select('maxStudents').lean();
+        if (!course) continue;
+        if (course.maxStudents != null) {
+          const claimed = await Course.findOneAndUpdate({ courseId, $expr: { $lt: ['$enrolledCount', '$maxStudents'] } }, { $inc: { enrolledCount: 1 } }, { new: true });
+          if (!claimed) {
+            if (reservedCourseIds.length) await Course.updateMany({ courseId: { $in: reservedCourseIds } }, { $inc: { enrolledCount: -1 } });
+            return error(res, `El curso ${courseId} ya llenó sus cupos.`, 409);
+          }
+          reservedCourseIds.push(courseId);
+        } else { await Course.updateOne({ courseId }, { $inc: { enrolledCount: 1 } }); reservedCourseIds.push(courseId); }
+      }
     }
 
     const student = await Student.findOneAndUpdate(
@@ -152,7 +171,12 @@ const updateStudent = async (req, res) => {
       value,
       { new: true, runValidators: true }
     );
-    if (!student) return error(res, 'Estudiante no encontrado.', 404);
+    if (!student) {
+      if (reservedCourseIds.length) await Course.updateMany({ courseId: { $in: reservedCourseIds } }, { $inc: { enrolledCount: -1 } });
+      return error(res, 'Estudiante no encontrado.', 404);
+    }
+    const removedCourseIds = previousCourseIds.filter((id) => Array.isArray(value.cursos) && !value.cursos.includes(id));
+    if (removedCourseIds.length) await Course.updateMany({ courseId: { $in: removedCourseIds }, enrolledCount: { $gt: 0 } }, { $inc: { enrolledCount: -1 } });
     return success(res, student, 'Estudiante actualizado');
   } catch (err) {
     return error(res, err.message);

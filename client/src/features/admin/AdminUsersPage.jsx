@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Mail, Phone, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import api from '../../services/api';
 import LoadingSpinner from '../../components/LoadingSpinner';
+import CustomSelectMenu from '../../components/CustomSelectMenu';
 
 const formatDate = (value) => {
   if (!value) return '--/--/----';
@@ -45,11 +46,11 @@ const AdminUsersPage = () => {
     try {
       const [studentsResponse, subjectsResponse] = await Promise.all([
         api.get('/admin/students'),
-        api.get('/subjects'),
+        api.get('/courses'),
       ]);
       setStudents(studentsResponse.data.data || []);
-      const allSubjects = subjectsResponse.data.data || [];
-      setCourseSubjects(allSubjects.filter((s) => Boolean(s?.isCourse)));
+      const allCourses = subjectsResponse.data.data || [];
+      setCourseSubjects(allCourses.map((course) => ({ ...course, subjectId: course.courseId })));
     } catch (_requestError) {
       setError('No se pudieron cargar los estudiantes.');
     } finally {
@@ -106,6 +107,35 @@ const AdminUsersPage = () => {
       if (id) acc[id] = subj.name || id;
       return acc;
     }, {});
+  }, [courseSubjects]);
+
+  const orderedCourseSubjects = useMemo(() => {
+    const coursesByParent = courseSubjects.reduce((groups, course) => {
+      const parentId = String(course.parentCourseId || '').trim().toLowerCase();
+      groups.set(parentId, [...(groups.get(parentId) || []), course]);
+      return groups;
+    }, new Map());
+    const ordered = [];
+    const visited = new Set();
+
+    const flatten = (parentId = '', depth = 0) => {
+      (coursesByParent.get(parentId) || []).forEach((course) => {
+        const courseId = String(course.subjectId || course.courseId || '').trim().toLowerCase();
+        if (!courseId || visited.has(courseId)) return;
+
+        visited.add(courseId);
+        ordered.push({ ...course, depth });
+        flatten(courseId, depth + 1);
+      });
+    };
+
+    flatten();
+    courseSubjects.forEach((course) => {
+      const courseId = String(course.subjectId || course.courseId || '').trim().toLowerCase();
+      if (courseId && !visited.has(courseId)) ordered.push({ ...course, depth: 0 });
+    });
+
+    return ordered;
   }, [courseSubjects]);
 
   const handleUpdateStudentCourses = async (studentEmail, nextCursos, successMsg) => {
@@ -314,7 +344,7 @@ const AdminUsersPage = () => {
                           .map((c) => String(c || '').trim().toLowerCase())
                           .filter(Boolean)
                       );
-                      const availableCourses = courseSubjects.filter(
+                      const availableCourses = orderedCourseSubjects.filter(
                         (subj) => !currentCursos.has(String(subj.subjectId || '').trim().toLowerCase())
                       );
                       if (availableCourses.length === 0) return null;
@@ -325,23 +355,31 @@ const AdminUsersPage = () => {
 
                       return (
                         <div className="pt-2 flex items-center gap-2">
-                          <select
-                            value={selectedVal}
-                            onChange={(e) =>
-                              setSelectedCourseByEmail((prev) => ({
-                                ...prev,
-                                [student.email]: e.target.value,
-                              }))
-                            }
-                            disabled={updatingCoursesEmail === student.email}
-                            className="flex-1 min-w-0 bg-gray-50 border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-700 outline-none focus:border-purple-500"
-                          >
-                            {availableCourses.map((subj) => (
-                              <option key={subj.subjectId} value={subj.subjectId}>
-                                {subj.name} ({subj.subjectId})
-                              </option>
-                            ))}
-                          </select>
+                          <div className="flex-1 min-w-0">
+                            <CustomSelectMenu
+                              value={selectedVal}
+                              onChange={(nextValue) =>
+                                setSelectedCourseByEmail((prev) => ({
+                                  ...prev,
+                                  [student.email]: nextValue,
+                                }))
+                              }
+                              options={availableCourses.map((subj) => ({
+                                value: subj.subjectId,
+                                label: (
+                                  <span className="inline-flex items-center gap-1">
+                                    {subj.parentCourseId && <span className="text-purple-500">↳</span>}
+                                    {subj.name} ({subj.subjectId})
+                                  </span>
+                                ),
+                                description: subj.parentCourseId ? 'Subcurso' : 'Curso principal',
+                                code: subj.subjectId,
+                              }))}
+                              placeholder="Selecciona un curso"
+                              disabled={updatingCoursesEmail === student.email}
+                              buttonClassName="!rounded-xl !border !border-gray-200 !bg-gray-50 !px-3 !py-1.5 text-xs font-semibold"
+                            />
+                          </div>
                           <button
                             type="button"
                             onClick={() => handleAddCourseToStudent(student)}

@@ -1,6 +1,7 @@
 const Payment = require('../models/Payment');
 const Class = require('../models/Class');
 const Subject = require('../models/Subject');
+const Course = require('../models/Course');
 const Student = require('../models/Student');
 const Admin = require('../models/Admin');
 const fs = require('fs/promises');
@@ -160,10 +161,22 @@ const ensureStudentCourseAccess = async ({ student, subjectId }) => {
   const normalizedCourseId = String(subjectId || '').trim().toLowerCase();
   if (!normalizedCourseId) return;
 
-  await Student.updateOne(
-    { _id: student._id },
-    { $addToSet: { cursos: normalizedCourseId } }
-  );
+  if (await Student.exists({ _id: student._id, cursos: normalizedCourseId })) return;
+  const course = await Course.findOne({ courseId: normalizedCourseId }).select('maxStudents').lean();
+  if (course?.maxStudents != null) {
+    const claimed = await Course.findOneAndUpdate(
+      { courseId: normalizedCourseId, $expr: { $lt: ['$enrolledCount', '$maxStudents'] } },
+      { $inc: { enrolledCount: 1 } },
+      { new: true }
+    );
+    if (!claimed) throw Object.assign(new Error('Este curso ya llenó sus cupos.'), { statusCode: 409 });
+  } else if (course) await Course.updateOne({ courseId: normalizedCourseId }, { $inc: { enrolledCount: 1 } });
+  try {
+    await Student.updateOne({ _id: student._id }, { $addToSet: { cursos: normalizedCourseId } });
+  } catch (err) {
+    if (course?.maxStudents != null) await Course.updateOne({ courseId: normalizedCourseId, enrolledCount: { $gt: 0 } }, { $inc: { enrolledCount: -1 } });
+    throw err;
+  }
 };
 
 // GET /api/payments (student: own payments)
@@ -179,7 +192,7 @@ const getMyPayments = async (req, res) => {
 
     return success(res, mapped);
   } catch (err) {
-    return error(res, err.message);
+    return error(res, err.message, err.statusCode || 500);
   }
 };
 
@@ -247,6 +260,7 @@ const createPayment = async (req, res) => {
   if (validationError) return error(res, validationError.details[0].message, 400);
 
   let uploadedBillObjectKey = '';
+  let createdPaymentId = '';
 
   try {
     const isCoursePayment = value.paymentType === 'course';
@@ -254,11 +268,14 @@ const createPayment = async (req, res) => {
     let courseSubject = null;
 
     if (isCoursePayment) {
-      courseSubject = await Subject.findOne({
-        subjectId: String(value.classCode || '').trim().toLowerCase(),
-        isCourse: true,
-      });
+      const courseId = String(value.classCode || '').trim().toLowerCase();
+      courseSubject = await Course.findOne({ courseId }) || await Subject.collection.findOne({ subjectId: courseId, isCourse: true });
       if (!courseSubject) return error(res, 'Curso no encontrado.', 404);
+      const maxStudents = courseSubject.maxStudents;
+      if (maxStudents != null) {
+        const enrolled = await Student.countDocuments({ cursos: courseId });
+        if (enrolled >= maxStudents) return error(res, 'Este curso ya llenó sus cupos.', 409);
+      }
     } else {
       cls = await Class.findOne({ classCode: value.classCode });
       if (!cls) return error(res, 'Clase no encontrada.', 404);
@@ -268,7 +285,7 @@ const createPayment = async (req, res) => {
       return error(res, 'Debes adjuntar el comprobante para validar el pago.', 400);
     }
 
-    const targetCode = isCoursePayment ? courseSubject.subjectId : cls.classCode;
+    const targetCode = isCoursePayment ? (courseSubject.courseId || courseSubject.subjectId) : cls.classCode;
     const expectedPrice = isCoursePayment ? Number(courseSubject.price || 0) : Number(cls.price || 0);
 
     const existingUnresolvedForClass = await Payment.findOne({
@@ -436,7 +453,7 @@ const createPayment = async (req, res) => {
       status: paymentStatus,
       approvedManually: false,
     });
-    uploadedBillObjectKey = '';
+    createdPaymentId = paymentId;
     await removeTempFile(req.file.path);
 
     if (payment.status === 'aprobado') {
@@ -444,7 +461,7 @@ const createPayment = async (req, res) => {
       if (isCoursePayment) {
         await ensureStudentCourseAccess({
           student,
-          subjectId: courseSubject.subjectId,
+          subjectId: targetCode,
         });
       } else {
         await ensureStudentClassAccess({
@@ -459,6 +476,8 @@ const createPayment = async (req, res) => {
     } else if (payment.status === 'pendiente') {
       await notifyAdminsPaymentStatus(payment);
     }
+    uploadedBillObjectKey = '';
+    createdPaymentId = '';
 
     return success(
       res,
@@ -478,6 +497,7 @@ const createPayment = async (req, res) => {
       201
     );
   } catch (err) {
+    if (createdPaymentId) await Payment.deleteOne({ paymentId: createdPaymentId });
     if (req.file?.path) {
       await removeTempFile(req.file.path);
     }
@@ -488,7 +508,7 @@ const createPayment = async (req, res) => {
         // ignore cleanup failures
       }
     }
-    return error(res, err.message);
+    return error(res, err.message, err.statusCode || 500);
   }
 };
 
@@ -524,7 +544,7 @@ const cancelMyPendingPayment = async (req, res) => {
     await Payment.deleteOne({ _id: payment._id });
     return success(res, null, 'Pago eliminado correctamente del historial.');
   } catch (err) {
-    return error(res, err.message);
+    return error(res, err.message, err.statusCode || 500);
   }
 };
 
@@ -535,9 +555,14 @@ const updatePaymentStatus = async (req, res) => {
     return error(res, 'Estado inválido.', 400);
   }
 
+  let payment = null;
+  let originalStatus = '';
+  let originalApprovedManually = false;
   try {
-    const payment = await Payment.findOne({ paymentId: req.params.paymentId });
+    payment = await Payment.findOne({ paymentId: req.params.paymentId });
     if (!payment) return error(res, 'Pago no encontrado.', 404);
+    originalStatus = payment.status;
+    originalApprovedManually = Boolean(payment.approvedManually);
 
     if (status === 'rechazado') {
       if (isGcsBill(payment)) {
@@ -561,6 +586,13 @@ const updatePaymentStatus = async (req, res) => {
       }
     }
 
+    if (status === 'aprobado' && payment.paymentType === 'course') {
+      const courseId = String(payment.classCode || '').trim().toLowerCase();
+      const course = await Course.findOne({ courseId }) || await Subject.collection.findOne({ subjectId: courseId, isCourse: true });
+      if (course?.maxStudents != null && !await Student.exists({ email: payment.studentEmail, cursos: courseId }) && await Student.countDocuments({ cursos: courseId }) >= course.maxStudents) {
+        return error(res, 'El curso alcanzó su cupo máximo.', 409);
+      }
+    }
     payment.status = status;
     payment.approvedManually = status === 'aprobado';
     await payment.save();
@@ -569,16 +601,18 @@ const updatePaymentStatus = async (req, res) => {
       const [cls, student, courseSubject] = await Promise.all([
         Class.findOne({ classCode: payment.classCode }),
         Student.findOne({ email: payment.studentEmail }),
-        Subject.findOne({
+        Course.findOne({ courseId: String(payment.classCode || '').trim().toLowerCase() }),
+      ]);
+      const legacyCourse = await Subject.collection.findOne({
           subjectId: String(payment.classCode || '').trim().toLowerCase(),
           isCourse: true,
-        }),
-      ]);
+        });
+      const course = courseSubject || legacyCourse;
 
-      if (payment.paymentType === 'course' || (!cls && courseSubject)) {
+      if (payment.paymentType === 'course' || (!cls && course)) {
         await ensureStudentCourseAccess({
           student,
-          subjectId: courseSubject?.subjectId || payment.classCode,
+          subjectId: course?.courseId || course?.subjectId || payment.classCode,
         });
       } else {
         await ensureStudentClassAccess({
@@ -598,7 +632,12 @@ const updatePaymentStatus = async (req, res) => {
 
     return success(res, payment, 'Estado de pago actualizado');
   } catch (err) {
-    return error(res, err.message);
+    if (err.statusCode === 409 && payment && payment.status !== originalStatus) {
+      payment.status = originalStatus;
+      payment.approvedManually = originalApprovedManually;
+      try { await payment.save(); } catch (_) { /* keep the original conflict response */ }
+    }
+    return error(res, err.message, err.statusCode || 500);
   }
 };
 

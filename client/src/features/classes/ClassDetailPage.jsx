@@ -48,9 +48,16 @@ const ClassDetailPage = () => {
 
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8">
         <div className="flex items-start justify-between mb-4">
-          <span className="text-sm font-medium bg-blue-50 text-blue-600 px-3 py-1 rounded-full">
-            {cls.subject?.name}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium bg-blue-50 text-blue-600 px-3 py-1 rounded-full">
+              {cls.subject?.name}
+            </span>
+            {cls.courses?.length > 0 && (
+              <span className="text-sm font-medium text-purple-600">
+                <span aria-hidden="true">•</span> Forma parte de un curso
+              </span>
+            )}
+          </div>
           <span className="text-sm text-gray-400">
             {new Date(cls.date).toLocaleDateString('es-CR', {
               year: 'numeric',

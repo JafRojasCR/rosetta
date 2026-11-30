@@ -57,6 +57,14 @@ const COURSE_CHECK_LABELS = {
   detailMatches: 'Código de curso en detalle correcto',
 };
 
+const hasFewCourseSeats = (course) => {
+  const availableSeats = Number(course?.availableSeats);
+  return course?.availableSeats != null
+    && Number.isFinite(availableSeats)
+    && availableSeats >= 0
+    && availableSeats < 5;
+};
+
 const formatDate = (value) => {
   if (!value) return '--/--/----';
   const date = new Date(value);
@@ -103,7 +111,7 @@ const PaymentsPage = () => {
   const [lastChecks, setLastChecks] = useState(null);
   const [lastChecksType, setLastChecksType] = useState('class');
   const [cancelingPaymentId, setCancelingPaymentId] = useState('');
-  const [classCodeSearch, setClassCodeSearch] = useState('');
+  const [paymentOptionSearch, setPaymentOptionSearch] = useState('');
   const fileInputRef = useRef(null);
   const tutorialPromptedRef = useRef(false);
   const coursePopupCloseTimerRef = useRef(null);
@@ -162,8 +170,8 @@ const PaymentsPage = () => {
           (entry) => String(entry?.student?.email || '').toLowerCase() === userEmail
         );
         const classCode = String(cls.classCode || '').trim();
-        const subjectId = String(cls.subject?.subjectId || '').trim().toLowerCase();
-        const unlockedByCourse = Boolean(subjectId) && userCourses.has(subjectId);
+        const classCourseIds = (cls.courses || []).map((course) => String(course.courseId || '').trim().toLowerCase()).filter(Boolean);
+        const unlockedByCourse = classCourseIds.some((courseId) => userCourses.has(courseId));
         return !studentEntry?.unlocked && !unlockedByCourse && !blockedClassCodes.has(classCode);
       })
       .map((cls) => ({
@@ -173,6 +181,7 @@ const PaymentsPage = () => {
         price: Number(cls.price || 0),
         code: cls.classCode,
         subject: cls.subject?.name || 'Sin materia',
+        courses: (cls.courses || []).map((course) => course.name || course.courseId).filter(Boolean),
         description: cls.description || 'Sin descripción',
         tutoredStudentName: (() => {
           const tutoredEntry = (cls.classStudents || []).find((entry) => entry?.type === 'tutored');
@@ -185,54 +194,141 @@ const PaymentsPage = () => {
   const availableCoursesToPay = useMemo(() => {
     return (subjects || [])
       .filter((subject) => {
-        if (!subject?.isCourse) return false;
-        const courseId = String(subject.subjectId || '').trim().toLowerCase();
+        const courseId = String(subject.courseId || subject.subjectId || '').trim().toLowerCase();
         if (!courseId) return false;
         return !userCourses.has(courseId) && !blockedClassCodes.has(courseId);
       })
       .map((subject) => ({
-        id: subject.subjectId,
+        ...subject,
+        id: subject.courseId || subject.subjectId,
         name: subject.name,
-        code: subject.subjectId,
+        code: subject.courseId || subject.subjectId,
         price: Number(subject.price || 0),
       }));
   }, [subjects, userCourses, blockedClassCodes]);
 
-  const availableCourseOptions = useMemo(
-    () =>
-      availableCoursesToPay.map((course) => ({
+  const availableCourseOptions = useMemo(() => {
+    const availableById = new Map(
+      availableCoursesToPay.map((course) => [
+        String(course.code || '').trim().toLowerCase(),
+        course,
+      ])
+    );
+    const coursesByParent = (subjects || []).reduce((groups, course) => {
+      const parentId = String(course.parentCourseId || '').trim().toLowerCase();
+      groups.set(parentId, [...(groups.get(parentId) || []), course]);
+      return groups;
+    }, new Map());
+    const orderedCourses = [];
+    const visited = new Set();
+
+    const flatten = (parentId = '', depth = 0) => {
+      (coursesByParent.get(parentId) || []).forEach((course) => {
+        const courseId = String(course.courseId || course.subjectId || '').trim().toLowerCase();
+        if (!courseId || visited.has(courseId)) return;
+
+        visited.add(courseId);
+        const availableCourse = availableById.get(courseId);
+        if (availableCourse) orderedCourses.push({ ...availableCourse, depth });
+        flatten(courseId, depth + 1);
+      });
+    };
+
+    flatten();
+    availableCoursesToPay.forEach((course) => {
+      const courseId = String(course.code || '').trim().toLowerCase();
+      if (courseId && !visited.has(courseId)) {
+        orderedCourses.push({ ...course, depth: 0 });
+      }
+    });
+
+    const searchTerm = paymentOptionSearch.trim().toLowerCase();
+    return orderedCourses
+      .filter((course) => {
+        if (!searchTerm) return true;
+        if (course.code === selectedCourseCode) return true;
+        const parentCourse = subjects.find(
+          (subject) =>
+            String(subject.courseId || subject.subjectId || '').trim().toLowerCase()
+            === String(course.parentCourseId || '').trim().toLowerCase()
+        );
+        return [
+          course.name,
+          course.code,
+          course.parentCourseId,
+          parentCourse?.name,
+        ].some((value) => String(value || '').toLowerCase().includes(searchTerm));
+      })
+      .map((course) => ({
         value: course.code,
-        label: course.name,
-        description: `Curso completo • ₡${Number(course.price || 0).toLocaleString('es-CR')}`,
+        label: (
+          <span className="flex flex-col items-start">
+            <span className="inline-flex items-center gap-1">
+              {course.depth > 0 && <span className="text-purple-500">↳</span>}
+              {course.name}
+              {course.isFull ? ' · LLENO' : ''}
+            </span>
+            {!course.isFull && course.availableSeats != null && (
+              <span className="mt-0.5 text-[11px] font-semibold text-gray-500 normal-case tracking-normal">
+                Quedan {course.availableSeats} cupos
+              </span>
+            )}
+          </span>
+        ),
+        description: `${course.parentCourseId ? 'Subcurso' : 'Curso'} • ${Number(course.price || 0).toLocaleString('es-CR')} CRC${course.isFull ? ' • CUPOS AGOTADOS' : hasFewCourseSeats(course) ? ` • ¡Importante! Últimos ${course.availableSeats} cupos` : ''}`,
         code: course.code,
-      })),
-    [availableCoursesToPay]
-  );
+        disabled: Boolean(course.isFull),
+        descriptionClassName: hasFewCourseSeats(course) ? '!text-emerald-700 font-black' : '',
+      }));
+  }, [availableCoursesToPay, subjects, paymentOptionSearch, selectedCourseCode]);
 
   const selectedCourseData = useMemo(
     () => availableCoursesToPay.find((item) => item.code === selectedCourseCode) || null,
     [availableCoursesToPay, selectedCourseCode]
   );
+  const selectedCourseId = String(selectedCourseData?.code || '').trim().toLowerCase();
+  const selectedCourseParentId = String(selectedCourseData?.parentCourseId || '').trim().toLowerCase();
+  const selectedCourseParent = selectedCourseParentId
+    ? subjects.find((course) => String(course.courseId || course.subjectId || '').trim().toLowerCase() === selectedCourseParentId)
+    : null;
+  const selectedCourseChildren = selectedCourseData
+    ? subjects.filter((course) => String(course.parentCourseId || '').trim().toLowerCase() === selectedCourseId)
+    : [];
+  const relatedEnrolledCourses = selectedCourseData
+    ? subjects.filter((course) => {
+        const courseId = String(course.courseId || course.subjectId || '').trim().toLowerCase();
+        const isEnrolledParent = selectedCourseParentId && courseId === selectedCourseParentId;
+        const isEnrolledChild = !selectedCourseParentId
+          && String(course.parentCourseId || '').trim().toLowerCase() === selectedCourseId;
+        return (isEnrolledParent || isEnrolledChild) && userCourses.has(courseId);
+      })
+    : [];
 
   const availableClassOptions = useMemo(
-    () =>
-      availableClassesToPay
-        .filter((item) =>
-          classCodeSearch.trim() === ''
-            ? true
-            : String(item.code || '')
-                .toLowerCase()
-                .includes(String(classCodeSearch || '').toLowerCase())
-        )
+    () => {
+      const searchTerm = paymentOptionSearch.trim().toLowerCase();
+      return availableClassesToPay
+        .filter((item) => {
+          if (!searchTerm) return true;
+          if (item.code === selectedClassCode) return true;
+          return [
+            item.code,
+            item.name,
+            item.subject,
+            item.tutoredStudentName,
+            ...(item.courses || []),
+          ].some((value) => String(value || '').toLowerCase().includes(searchTerm));
+        })
         .map((item) => ({
           value: item.code,
-          label: `${item.name} • ${item.subject}`,
-          description: item.tutoredStudentName
+          label: `${item.name} • ${item.subject} • ${Number(item.price || 0).toLocaleString('es-CR')} CRC`,
+          description: `${item.tutoredStudentName
             ? `Tutoría para: ${item.tutoredStudentName}`
-            : 'Clase grupal',
+            : 'Clase grupal'}${item.courses.length ? ' • Forma parte de un curso' : ''}`,
           code: item.code,
-        })),
-    [availableClassesToPay, classCodeSearch]
+        }));
+    },
+    [availableClassesToPay, paymentOptionSearch, selectedClassCode]
   );
 
   const selectedClassData = useMemo(
@@ -266,7 +362,7 @@ const PaymentsPage = () => {
         const [paymentsResponse, classesResponse, subjectsResponse] = await Promise.all([
           api.get('/payments/my'),
           api.get('/classes'),
-          api.get('/subjects'),
+          api.get('/courses'),
         ]);
 
         setPayments(paymentsResponse.data.data || []);
@@ -519,40 +615,46 @@ const PaymentsPage = () => {
               </div>
 
               <div className="flex flex-col h-full space-y-8 py-2">
+                <div className="space-y-2">
+                  <label
+                    htmlFor="payment-option-search"
+                    className="text-xs font-black text-gray-400 uppercase tracking-widest ml-1 block"
+                  >
+                    Buscar clase o curso
+                  </label>
+                  <input
+                    id="payment-option-search"
+                    type="text"
+                    value={paymentOptionSearch}
+                    onChange={(event) => setPaymentOptionSearch(event.target.value)}
+                    placeholder="Escribe un nombre o código"
+                    className="w-full px-6 py-3 border-2 border-gray-200 rounded-2xl text-sm font-medium placeholder-gray-400 transition-all focus:outline-none focus:border-blue-500 focus:bg-white focus:shadow-md"
+                  />
+                </div>
+
                 <div className="space-y-3 relative">
                   <label className="text-xs font-black text-gray-400 uppercase tracking-widest ml-1">
                     Clase a pagar
                   </label>
-                  
-                  <div className="space-y-3">
-                    <input
-                      type="text"
-                      value={classCodeSearch}
-                      onChange={(e) => setClassCodeSearch(e.target.value)}
-                      placeholder="Buscar por código (ej: mat030501)"
-                      className="w-full px-6 py-3 border-2 border-gray-200 rounded-2xl text-sm font-medium placeholder-gray-400 transition-all focus:outline-none focus:border-blue-500 focus:bg-white focus:shadow-md"
-                    />
-                    
-                    <CustomSelectMenu
-                      value={selectedClassCode}
-                      onChange={(nextValue) => {
-                        setSelectedClassCode(nextValue);
-                        setSelectedCourseCode('');
-                        setClassCodeSearch('');
-                        setError('');
-                      }}
-                      options={availableClassOptions}
-                      placeholder={
-                        availableClassesToPay.length === 0
-                          ? 'No hay clases disponibles para pagar'
-                          : availableClassOptions.length === 0 && classCodeSearch.trim() !== ''
-                          ? 'No se encontraron clases con ese código'
+                  <CustomSelectMenu
+                    value={selectedClassCode}
+                    onChange={(nextValue) => {
+                      setSelectedClassCode(nextValue);
+                      setSelectedCourseCode('');
+                      setPaymentOptionSearch('');
+                      setError('');
+                    }}
+                    options={availableClassOptions}
+                    placeholder={
+                      availableClassesToPay.length === 0
+                        ? 'No hay clases disponibles para pagar'
+                        : availableClassOptions.length === 0 && paymentOptionSearch.trim() !== ''
+                          ? 'No hay clases que coincidan con la búsqueda'
                           : 'Seleccionar clase'
-                      }
-                      disabled={availableClassesToPay.length === 0}
-                      buttonClassName="px-6 py-4"
-                    />
-                  </div>
+                    }
+                    disabled={availableClassOptions.length === 0}
+                    buttonClassName="px-6 py-4"
+                  />
 
                   <div className="space-y-3 pt-2">
                     <label className="text-xs font-black text-gray-400 uppercase tracking-widest ml-1 block">
@@ -563,15 +665,18 @@ const PaymentsPage = () => {
                       onChange={(nextValue) => {
                         setSelectedCourseCode(nextValue);
                         setSelectedClassCode('');
+                        setPaymentOptionSearch('');
                         setError('');
                       }}
                       options={availableCourseOptions}
                       placeholder={
                         availableCoursesToPay.length === 0
                           ? 'No hay cursos disponibles para pagar'
-                          : 'Seleccionar curso'
+                          : availableCourseOptions.length === 0 && paymentOptionSearch.trim() !== ''
+                            ? 'No hay cursos que coincidan con la búsqueda'
+                            : 'Seleccionar curso'
                       }
-                      disabled={availableCoursesToPay.length === 0}
+                      disabled={availableCourseOptions.length === 0}
                       buttonClassName="px-6 py-4"
                     />
                   </div>
@@ -618,8 +723,8 @@ const PaymentsPage = () => {
                             <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
                               Descripción
                             </span>
-                            <p className="text-gray-500 text-sm font-medium leading-relaxed italic">
-                              "{selectedClassData.description}"
+                            <p className="text-gray-500 text-sm font-medium leading-relaxed">
+                              {selectedClassData.description}
                             </p>
                           </div>
 
@@ -653,13 +758,25 @@ const PaymentsPage = () => {
                                 </div>
                               </div>
                             ) : null}
+                            {selectedClassData.courses.length > 0 && (
+                              <div className="bg-white/60 p-3 rounded-2xl border border-blue-100/50 sm:col-span-2">
+                                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-1">
+                                  Cursos que desbloquean esta clase
+                                </span>
+                                <div className="text-gray-800 font-bold text-xs space-y-1">
+                                  {selectedClassData.courses.map((course) => (
+                                    <p key={course}>{course}</p>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </div>
 
                         <div className="pt-4 flex items-center justify-between border-t border-blue-100/50">
                           <span className="text-sm font-bold text-gray-400">Total a pagar:</span>
                           <span className="text-2xl font-black text-blue-600 tracking-tight">
-                            {Number(selectedClassData.price || 0).toLocaleString('es-CR')}
+                            {Number(selectedClassData.price || 0).toLocaleString('es-CR')} <small className="text-xs">CRC</small>
                           </span>
                         </div>
                       </div>
@@ -693,14 +810,46 @@ const PaymentsPage = () => {
                             {selectedCourseData.code}
                           </div>
                           <p className="text-xs font-medium text-gray-500">
-                            Coloca exactamente este código en el detalle de tu transferencia SINPE. Al aprobarse se desbloquearán todas las clases del curso.
+                            Coloca exactamente este código en el detalle de tu transferencia SINPE. Al aprobarse se desbloquearán todas las clases y recursos del curso.
                           </p>
                         </div>
+                       <div className="rounded-2xl bg-white/70 border border-purple-100 p-4 text-sm text-gray-700 space-y-1">
+                          <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">
+                            Subcursos
+                          </span>
+                           {selectedCourseChildren.length
+                             ? selectedCourseChildren.map((course) => (
+                                 <p key={course.courseId || course.subjectId}>{course.name}</p>
+                               ))
+                             : <p>No tiene subcursos.</p>}
+                        </div>
+                        {selectedCourseData.description && (
+                          <div className="rounded-2xl bg-white/70 border border-purple-100 p-4 space-y-1">
+                            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">
+                              Descripción
+                            </span>
+                            <p className="text-sm text-gray-700">{selectedCourseData.description}</p>
+                          </div>
+                        )}
+                        {selectedCourseData.availableSeats != null && (
+                          <div className="rounded-2xl bg-white/70 border border-purple-100 p-4 text-sm">
+                            <p className={`font-extrabold ${hasFewCourseSeats(selectedCourseData) ? 'text-emerald-700' : 'text-purple-700'}`}>
+                              {selectedCourseData.availableSeats > 0 ? `Quedan ${selectedCourseData.availableSeats} de ${selectedCourseData.maxStudents} cupos.` : 'Curso lleno.'}
+                            </p>
+                          </div>
+                        )}
+                        {relatedEnrolledCourses.length > 0 && (
+                          <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-800" role="status">
+                            <p className="font-bold">
+                              Ya estás inscrito en {relatedEnrolledCourses.length === 1 ? 'un curso relacionado' : 'cursos relacionados'}: {relatedEnrolledCourses.map((course) => course.name || course.courseId || course.subjectId).join(', ')}.
+                            </p>
+                          </div>
+                        )}
 
                         <div className="pt-3 flex items-center justify-between border-t border-purple-100">
                           <span className="text-sm font-bold text-gray-400">Total a pagar:</span>
                           <span className="text-2xl font-black text-purple-600 tracking-tight">
-                            {Number(selectedCourseData.price || 0).toLocaleString('es-CR')}
+                            {Number(selectedCourseData.price || 0).toLocaleString('es-CR')} <small className="text-xs">CRC</small>
                           </span>
                         </div>
                       </div>
@@ -785,11 +934,7 @@ const PaymentsPage = () => {
             <div className="space-y-4">
               {payments.map((item) => {
                 const classData = classes.find((cls) => cls.classCode === item.classCode);
-                const subjectCourseData = subjects.find(
-                  (subj) =>
-                    subj.isCourse &&
-                    String(subj.subjectId || '').toLowerCase() === String(item.classCode || '').toLowerCase()
-                );
+                const subjectCourseData = subjects.find((subj) => String(subj.courseId || subj.subjectId || '').toLowerCase() === String(item.classCode || '').toLowerCase());
                 const isCourseItem = item.paymentType === 'course' || (!classData && Boolean(subjectCourseData));
                 const statusTimestamp = item.updatedAt || item.createdAt || item.date;
                 return (
@@ -877,7 +1022,7 @@ const PaymentsPage = () => {
                               <p className="text-gray-700 flex items-center gap-1.5">
                                 <CreditCard size={11} className="text-blue-500" />
                                 {Number.isFinite(item.amount)
-                                  ? `${Number(item.amount).toLocaleString('es-CR')}`
+                                  ? `${Number(item.amount).toLocaleString('es-CR')} CRC`
                                   : 'No detectado'}
                               </p>
                             </div>

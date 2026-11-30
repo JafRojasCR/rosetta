@@ -78,7 +78,7 @@ const ASYNC_GROUPS = [
       {
         icon: Video,
         title: 'Grabaciones de las clases',
-        desc: 'Para revisar el contenido cuantas veces necesites.',
+        desc: 'Para revisar el contenido cuantas veces necesites o si no pudiste asistir a alguna.',
       },
       {
         icon: Layers,
@@ -128,8 +128,8 @@ const ASYNC_GROUPS = [
       },
       {
         icon: Calendar,
-        title: 'Quiz Quincenal (durante 9 meses)',
-        desc: 'Mantiene la disciplina y el ritmo de práctica activo durante todo el año escolar.',
+        title: 'Quiz Semanal de Práctica',
+        desc: 'Mantiene la disciplina y el ritmo durante todo el año escolar, aún cuando las sesiones hayan acabado.',
       },
     ],
   },
@@ -151,7 +151,7 @@ const ASYNC_GROUPS = [
 const ENROLL_STEPS = [
   {
     step: 1,
-    text: 'Registrarte en la página de inicio',
+    text: 'Regístrate en la página de inicio',
   },
   {
     step: 2,
@@ -164,7 +164,7 @@ const ENROLL_STEPS = [
   {
     step: 4,
     text: 'Realiza el pago vía SINPE Móvil poniendo en el detalle el código del curso',
-    highlight: 'poniendo en el detalle el código del curso',
+    highlight: 'poniendo en el detalle el código del curso que aparece',
   },
   {
     step: 5,
@@ -178,6 +178,11 @@ const ENROLL_STEPS = [
     step: 7,
     text: '¡Listo! Disfruta de los recursos y clases de tu curso',
   },
+];
+
+const COURSE_SCHEDULES = [
+  { day: 'Sábados', times: ['8:00 a. m. – 11:00 a. m.', '12:00 p. m. – 3:00 p. m.', '4:00 p. m. – 7:00 p. m.'] },
+  { day: 'Domingos', times: ['8:00 a. m. – 11:00 a. m.', '12:00 p. m. – 3:00 p. m.', '4:00 p. m. – 7:00 p. m.'] },
 ];
 
 const TUTOR_HIGHLIGHTS = [
@@ -198,12 +203,12 @@ const TUTOR_HIGHLIGHTS = [
   },
   {
     icon: Users,
-    text: 'Más de 3 años dando clases a compañeros y estudiantes de otras instituciones',
+    text: 'Más de 3 años impartiendo clases a compañeros y estudiantes de otras instituciones',
     color: 'bg-purple-50 text-purple-600',
   },
   {
     icon: Sparkles,
-    text: 'Apoyo continuo y adaptabilidad de clases para que el estudiante no solo escuche, sino que entienda',
+    text: 'Apoyo continuo y adaptabilidad de las clases para que el estudiante no solo escuche, sino que entienda y aplique lo aprendido',
     color: 'bg-emerald-50 text-emerald-600',
   },
 ];
@@ -355,6 +360,13 @@ const CourseInfoPage = () => {
           </button>
           <button
             type="button"
+            onClick={() => scrollToSection('horarios')}
+            className="px-4 py-2 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-100 transition-colors"
+          >
+            Horarios
+          </button>
+          <button
+            type="button"
             onClick={() => scrollToSection('inversion')}
             className="px-4 py-2 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-100 transition-colors"
           >
@@ -410,8 +422,10 @@ const CourseInfoPage = () => {
                 <span className="text-blue-600">Admisión Universitaria</span>
               </h1>
 
+              <p className="text-xs sm:text-sm text-blue-700/80 font-bold tracking-wide -mt-3">Ayudándote para los procesos de admisión de la UCR, UNA y el TEC.</p>
+
               <p className="text-gray-500 text-base sm:text-lg font-medium leading-relaxed max-w-2xl">
-                Conoce a detalle la propuesta teórica y práctica diseñada para acompañarte paso a
+                Conoce a detalle la propuesta teórica y práctica con múltiples beneficios diseñada para acompañarte paso a
                 paso hasta alcanzar tu meta de ingresar a la universidad pública.
               </p>
 
@@ -452,9 +466,9 @@ const CourseInfoPage = () => {
                   </p>
                 </div>
                 <div className="pt-3 border-t border-white/15 flex items-center justify-between text-xs font-bold">
-                  <span>Continúa para ver los</span>
+                  <span>16 Sesiones Semanales</span>
                   <span className="bg-emerald-400 text-slate-900 px-3 py-1 rounded-full font-black">
-                    BENEFICIOS
+                    Y BENEFICIOS
                   </span>
                 </div>
               </div>
@@ -478,35 +492,28 @@ const CourseInfoPage = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {[
               {
                 icon: Laptop,
                 label: 'Modalidad',
                 value: '100% Virtual',
-                desc: 'Conéctate desde cualquier lugar con acceso en vivo y grabaciones.',
+                desc: 'Conéctate desde cualquier lugar con acceso en vivo y grabaciones de las clases.',
                 accent: 'bg-blue-50 text-blue-600',
               },
               {
                 icon: Video,
-                label: 'Fase 1 (Sincrónica intensiva)',
-                value: '12 clases de 3h',
-                desc: 'Entre enero y marzo para dominar todas las bases y estrategias.',
+                label: 'Etapa 1 (Preparación)',
+                value: '12 Clases de 3 horas',
+                desc: 'Clases semanales entre enero y marzo para cubrir los fundamentos y practicar.',
                 accent: 'bg-indigo-50 text-indigo-600',
               },
               {
                 icon: Sparkles,
-                label: 'Fase 2 (Refuerzo previo)',
-                value: '4 clases de 3h',
-                desc: 'En julio, enfocadas en repaso intensivo previo al examen.',
+                label: 'Etapa 2 (Refuerzo)',
+                value: '4 Clases de 3 horas',
+                desc: 'Clases semanales en julio, enfocadas en repaso intensivo previo al examen.',
                 accent: 'bg-purple-50 text-purple-600',
-              },
-              {
-                icon: Clock,
-                label: 'Total sincrónico',
-                value: '48 horas en vivo',
-                desc: 'Acompañamiento directo para resolver dudas y practicar.',
-                accent: 'bg-emerald-50 text-emerald-600',
               },
             ].map((item) => {
               const Icon = item.icon;
@@ -533,6 +540,47 @@ const CourseInfoPage = () => {
           </div>
         </section>
 
+        <section id="horarios" className="space-y-6 scroll-mt-24">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <Clock size={22} />
+            </div>
+            <div>
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
+                Horarios Disponibles
+              </h2>
+              <p className="text-sm text-gray-500 font-medium">
+                Hay múltiples opciones entre sábados y domingos para que elijas la que mejor se adapte a ti
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {COURSE_SCHEDULES.map((schedule) => (
+              <div key={schedule.day} className="bg-white rounded-[2rem] p-6 sm:p-7 border border-gray-100 shadow-sm">
+                <h3 className="text-lg font-extrabold text-gray-900 mb-4">{schedule.day}</h3>
+                <div className="space-y-3">
+                  {schedule.times.map((time, index) => (
+                    <div key={time} className="flex items-center gap-3 rounded-2xl bg-gray-50 border border-gray-100 p-4">
+                      <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-xs font-black shrink-0">
+                        {index + 1}
+                      </span>
+                      <span className="text-sm font-bold text-gray-700">{time}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-2xl border border-blue-100 bg-blue-50 px-5 py-4 flex items-start gap-3">
+            <CheckCircle2 size={18} className="text-blue-600 shrink-0 mt-0.5" />
+            <p className="text-sm font-semibold text-blue-800">
+              Después de que te inscribas podrás escoger el horario de tu escogencia, no hay límite de cupos por horario.
+            </p>
+          </div>
+        </section>
+
         {/* Inversión y Formas de Pago */}
         <section id="inversion" className="space-y-6 scroll-mt-24">
           <div className="flex items-center gap-3">
@@ -555,7 +603,7 @@ const CourseInfoPage = () => {
                 <p className="text-xs font-black text-gray-400 uppercase tracking-widest">
                   Precio Base
                 </p>
-                <p className="text-4xl font-extrabold text-gray-900 mt-2">50 000</p>
+                <p className="flex items-baseline gap-2 text-4xl font-extrabold text-gray-900 mt-2"><span>50 000</span><small className="text-xs font-bold text-gray-400">CRC</small></p>
                 <p className="text-sm text-gray-500 font-medium mt-2">
                   Acceso completo a las 48 horas sincrónicas y plataforma virtual 24/7.
                 </p>
@@ -567,7 +615,7 @@ const CourseInfoPage = () => {
                   Primeros 20 matriculados
                 </div>
                 <h3 className="text-xl font-extrabold">Matrícula Temprana · 20% OFF</h3>
-                <p className="text-4xl font-black mt-2">40 000</p>
+                <p className="flex items-baseline gap-2 text-4xl font-black mt-2"><span>40 000</span><small className="text-xs font-bold text-emerald-50/80">CRC</small></p>
                 <p className="text-xs text-emerald-50 font-medium mt-2">
                   Asegura tu cupo dentro de los primeros <b>20</b> estudiantes inscritos y obtén el precio especial.
                 </p>
@@ -619,7 +667,7 @@ const CourseInfoPage = () => {
         </section>
 
         {/* Contenido del Curso */}
-        <section id="contenido" className="space-y-10 scroll-mt-24">
+        <section id="contenido" className="space-y-7 scroll-mt-24">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center">
               <Brain size={22} />
@@ -637,14 +685,12 @@ const CourseInfoPage = () => {
           {/* 1. Fase Sincrónica */}
           <div className="bg-white rounded-[2.5rem] p-7 sm:p-10 border border-gray-100 shadow-sm space-y-6">
             <div>
-              <span className="inline-block px-3 py-1 rounded-full bg-blue-50 text-blue-600 text-[11px] font-black uppercase tracking-widest mb-2">
-                Parte 1
-              </span>
+              
               <h3 className="text-2xl font-extrabold text-gray-900">
                 Fase Sincrónica (Clases en Vivo)
               </h3>
               <p className="text-sm text-gray-500 font-medium mt-1">
-                En cada sesión sincrónica abordamos los pilares teóricos fundamentales para asegurar tu rendimiento:
+                En cada sesión semanal abordamos los pilares teóricos fundamentales para asegurar tu mejor resultado:
               </p>
             </div>
 
@@ -672,14 +718,12 @@ const CourseInfoPage = () => {
           {/* 2. Fase Asincrónica */}
           <div className="space-y-5">
             <div>
-              <span className="inline-block px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-[11px] font-black uppercase tracking-widest mb-2">
-                Parte 2
-              </span>
+             
               <h3 className="text-2xl font-extrabold text-gray-900">
                 Fase Asincrónica (Plataforma y Acompañamiento)
               </h3>
               <p className="text-sm text-gray-500 font-medium mt-1">
-                El aprendizaje continúa fuera del aula virtual con recursos exclusivos diseñados para optimizar tu tiempo y rendimiento:
+                El aprendizaje continúa fuera del aula virtual con recursos exclusivos diseñados para optimizar rendimiento y constancia:
               </p>
             </div>
 

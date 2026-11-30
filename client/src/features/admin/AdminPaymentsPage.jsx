@@ -84,13 +84,13 @@ const AdminPaymentsPage = () => {
         const [paymentsResponse, classesResponse, subjectsResponse, studentsResponse] = await Promise.all([
           api.get('/payments/all'),
           api.get('/classes'),
-          api.get('/subjects'),
+          api.get('/courses'),
           api.get('/admin/students'),
         ]);
 
         setPayments(paymentsResponse.data?.data || []);
         setClasses(classesResponse.data?.data || []);
-        setSubjects(subjectsResponse.data?.data || []);
+        setSubjects((subjectsResponse.data?.data || []).map((course) => ({ ...course, subjectId: course.courseId })));
         setStudents(studentsResponse.data?.data || []);
       } catch (_requestError) {
         setError('No se pudieron cargar los pagos para administración.');
@@ -389,7 +389,7 @@ const AdminPaymentsPage = () => {
                   const cls = classesByCode[String(payment.classCode || '').trim()];
                   const courseSubject = subjectsById[String(payment.classCode || '').trim().toLowerCase()];
                   const isCoursePayment =
-                    payment.paymentType === 'course' || (!cls && Boolean(courseSubject?.isCourse));
+                    payment.paymentType === 'course' || (!cls && Boolean(courseSubject));
                   const isExpanded = expandedPendingId === payment.paymentId;
                   const isApprovingAnimation = animatingApprovedIds.includes(payment.paymentId);
                   const isBusy = updatingId === payment.paymentId || isApprovingAnimation;
@@ -481,7 +481,7 @@ const AdminPaymentsPage = () => {
                                   <span className="text-gray-400">Cod:</span> {shortExpectedClassCode}
                                 </p>
                                 <p className="text-[10px] font-semibold text-gray-700 leading-tight mt-0.5 truncate">
-                                  <span className="text-gray-400">Monto:</span> {expectedClassPrice}
+                                  <span className="text-gray-400">Monto:</span> {expectedClassPrice}{Number.isFinite(Number(expectedClassPrice)) ? ' CRC' : ''}
                                 </p>
                               </div>
                             </div>
@@ -495,7 +495,7 @@ const AdminPaymentsPage = () => {
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 min-w-0">
                             <div className="rounded-xl bg-white border border-gray-100 p-2.5 min-w-0">
                               <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Monto leído</p>
-                              <p className="text-xs sm:text-sm font-bold text-gray-800 mt-1 truncate">{payment.amount ?? '--'}</p>
+                              <p className="text-xs sm:text-sm font-bold text-gray-800 mt-1 truncate">{payment.amount ?? '--'}{payment.amount != null ? ' CRC' : ''}</p>
                             </div>
                             <div className="rounded-xl bg-white border border-gray-100 p-2.5 min-w-0">
                               <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Destinatario</p>

@@ -1,0 +1,10 @@
+const express = require('express');
+const router = express.Router();
+const { getCourses, createCourse, updateCourse, deleteCourse, leaveCourse } = require('../controllers/courseController');
+const { protect, adminOnly } = require('../middlewares/authMiddleware');
+router.get('/', getCourses);
+router.post('/', protect, adminOnly, createCourse);
+router.put('/:courseId', protect, adminOnly, updateCourse);
+router.delete('/:courseId', protect, adminOnly, deleteCourse);
+router.delete('/:courseId/membership', protect, leaveCourse);
+module.exports = router;

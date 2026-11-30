@@ -130,18 +130,20 @@ const CustomSelectMenu = ({
                       key={option.value}
                       type="button"
                       onClick={() => {
+                        if (option.disabled) return;
                         onChange(option.value);
                         setIsOpen(false);
                       }}
                       className={`w-full px-6 py-4 hover:bg-blue-50 transition-colors flex items-center justify-between text-left ${
                         value === option.value ? 'bg-blue-50/50' : ''
-                      }`}
+                      } ${option.disabled ? 'opacity-50 cursor-not-allowed hover:bg-gray-50' : ''}`}
+                      disabled={option.disabled}
                     >
                       <div className="flex-1">
                         <p className="text-sm font-semibold text-gray-900">{option.label}</p>
                         <div className="flex items-center gap-2 mt-0.5">
                           {option.description ? (
-                            <p className="text-[11px] font-medium text-gray-400 uppercase tracking-tight">
+                            <p className={`text-[11px] font-medium text-gray-400 uppercase tracking-tight ${option.descriptionClassName || ''}`}>
                               {option.description}
                             </p>
                           ) : null}

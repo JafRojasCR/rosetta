@@ -50,9 +50,14 @@ const documentSchema = new mongoose.Schema(
       default: '',
     },
     subject: {
-      subjectId: { type: String, required: true },
-      name: { type: String, required: true },
+      subjectId: { type: String, default: '' },
+      name: { type: String, default: '' },
     },
+    courses: {
+      type: [{ courseId: { type: String, lowercase: true, trim: true }, name: { type: String, trim: true } }],
+      default: [],
+    },
+    accessOpen: { type: Boolean, default: false },
     adminEmail: {
       type: String,
       required: true,

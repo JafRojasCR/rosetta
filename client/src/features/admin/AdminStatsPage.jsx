@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import api from '../../services/api';
 import LoadingSpinner from '../../components/LoadingSpinner';
+import CustomSelectMenu from '../../components/CustomSelectMenu';
 
 const formatCurrency = (val) => {
   if (val === undefined || val === null || Number.isNaN(val)) return '0';
@@ -62,6 +63,7 @@ const AdminStatsPage = () => {
   // Tabs & Type Filters
   const [activeTab, setActiveTab] = useState('general'); // general, courses
   const [paymentTypeFilter, setPaymentTypeFilter] = useState('all'); // all, class, course
+  const [selectedCourseFilter, setSelectedCourseFilter] = useState('');
 
   // Date Filters
   const [presetRange, setPresetRange] = useState('all'); // 30days, 90days, year, all
@@ -95,13 +97,13 @@ const AdminStatsPage = () => {
         const [paymentsResponse, classesResponse, subjectsResponse, studentsResponse] = await Promise.all([
           api.get('/payments/all'),
           api.get('/classes'),
-          api.get('/subjects'),
+          api.get('/courses'),
           api.get('/admin/students'),
         ]);
 
         setPayments(paymentsResponse.data?.data || []);
         setClasses(classesResponse.data?.data || []);
-        setSubjects(subjectsResponse.data?.data || []);
+        setSubjects((subjectsResponse.data?.data || []).map((course) => ({ ...course, subjectId: course.courseId })));
         setStudents(studentsResponse.data?.data || []);
       } catch (_requestError) {
         setError('No se pudieron cargar los datos para las estadísticas.');
@@ -123,7 +125,7 @@ const AdminStatsPage = () => {
 
   const subjectsById = useMemo(() => {
     return (subjects || []).reduce((acc, subj) => {
-      const id = String(subj?.subjectId || '').trim().toLowerCase();
+      const id = String(subj?.courseId || subj?.subjectId || '').trim().toLowerCase();
       if (id) acc[id] = subj;
       return acc;
     }, {});
@@ -137,6 +139,96 @@ const AdminStatsPage = () => {
       return acc;
     }, {});
   }, [students]);
+
+  const courseEnrollmentData = useMemo(() => {
+    const counts = {};
+    const details = [];
+
+    (students || []).forEach((student) => {
+      const email = String(student?.email || '').trim().toLowerCase();
+      const studentKey = String(student?._id || student?.id || email).trim();
+      const courseIds = new Set(
+        (Array.isArray(student?.cursos) ? student.cursos : [])
+          .map((courseId) => String(courseId || '').trim().toLowerCase())
+          .filter(Boolean)
+      );
+
+      courseIds.forEach((courseId) => {
+        counts[courseId] = (counts[courseId] || 0) + 1;
+        const course = subjectsById[courseId];
+        details.push({
+          courseId,
+          courseName: course?.name || courseId,
+          studentName: `${String(student?.name || '').trim()} ${String(student?.lastName || '').trim()}`.trim() || email,
+          email,
+          studentKey,
+        });
+      });
+    });
+
+    return { counts, details };
+  }, [students, subjectsById]);
+
+  const filteredCourseEnrollmentDetails = useMemo(
+    () =>
+      courseEnrollmentData.details.filter(
+        (enrollment) => !selectedCourseFilter || enrollment.courseId === selectedCourseFilter
+      ),
+    [courseEnrollmentData, selectedCourseFilter]
+  );
+
+  const enrolledStudentCount = useMemo(
+    () => new Set(filteredCourseEnrollmentDetails.map((enrollment) => enrollment.studentKey)).size,
+    [filteredCourseEnrollmentDetails]
+  );
+
+  const courseFilterOptions = useMemo(() => {
+    const coursesByParent = (subjects || []).reduce((groups, course) => {
+      const parentId = String(course.parentCourseId || '').trim().toLowerCase();
+      groups.set(parentId, [...(groups.get(parentId) || []), course]);
+      return groups;
+    }, new Map());
+    const orderedCourses = [];
+    const visited = new Set();
+
+    const flatten = (parentId = '', depth = 0) => {
+      (coursesByParent.get(parentId) || []).forEach((course) => {
+        const courseId = String(course.courseId || course.subjectId || '').trim().toLowerCase();
+        if (!courseId || visited.has(courseId)) return;
+
+        visited.add(courseId);
+        orderedCourses.push({ ...course, courseId, depth });
+        flatten(courseId, depth + 1);
+      });
+    };
+
+    flatten();
+    (subjects || []).forEach((course) => {
+      const courseId = String(course.courseId || course.subjectId || '').trim().toLowerCase();
+      if (courseId && !visited.has(courseId)) {
+        orderedCourses.push({ ...course, courseId, depth: 0 });
+      }
+    });
+
+    return [
+      {
+        value: '',
+        label: 'Todos los cursos',
+        description: 'Ver todos los cursos',
+      },
+      ...orderedCourses.map((course) => ({
+        value: course.courseId,
+        label: (
+          <span className="inline-flex items-center gap-1">
+            {course.depth > 0 && <span className="text-purple-500">↳</span>}
+            {course.name}
+          </span>
+        ),
+        description: course.parentCourseId ? 'Subcurso' : 'Curso principal',
+        code: course.courseId,
+      })),
+    ];
+  }, [subjects]);
 
   const getStudentName = (email = '') => {
     const normalized = String(email || '').toLowerCase().trim();
@@ -152,7 +244,7 @@ const AdminStatsPage = () => {
         const cls = classesByCode[code];
         const courseSubject = subjectsById[code.toLowerCase()];
         const isCoursePayment =
-          p.paymentType === 'course' || (!cls && Boolean(courseSubject?.isCourse));
+          p.paymentType === 'course' || (!cls && Boolean(courseSubject));
         const amountVal = isCoursePayment
           ? (courseSubject?.price ?? p.amount ?? 0)
           : (cls ? (cls.price ?? 0) : (p.amount ?? 0));
@@ -217,7 +309,7 @@ const AdminStatsPage = () => {
   // Courses-only metrics (for Courses tab)
   const coursePayments = useMemo(() => {
     return approvedPayments.filter((p) => {
-      if (!p.isCoursePayment) return false;
+      if (!p.isCoursePayment || (selectedCourseFilter && String(p.classCode).toLowerCase() !== selectedCourseFilter)) return false;
       if (startDateStr) {
         const start = new Date(startDateStr);
         start.setHours(0, 0, 0, 0);
@@ -230,7 +322,7 @@ const AdminStatsPage = () => {
       }
       return true;
     });
-  }, [approvedPayments, startDateStr, endDateStr]);
+  }, [approvedPayments, startDateStr, endDateStr, selectedCourseFilter]);
 
   const coursesTotalRevenue = useMemo(() => {
     return coursePayments.reduce((sum, p) => sum + p.resolvedAmount, 0);
@@ -239,15 +331,17 @@ const AdminStatsPage = () => {
   const coursesBreakdown = useMemo(() => {
     const map = {};
     (subjects || [])
-      .filter((s) => s.isCourse)
+      .filter((s) => true)
       .forEach((s) => {
-        const id = String(s.subjectId || '').toLowerCase();
+        const id = String(s.courseId || s.subjectId || '').toLowerCase();
         map[id] = {
           subjectId: id,
           name: s.name,
           price: Number(s.price || 0),
           amount: 0,
-          count: 0,
+          count: courseEnrollmentData.counts[id] || 0,
+          parentCourseId: s.parentCourseId || null,
+          children: (subjects || []).filter((child) => child.parentCourseId === (s.courseId || s.subjectId)).map((child) => child.name),
         };
       });
 
@@ -259,11 +353,12 @@ const AdminStatsPage = () => {
           name: p.subjectName || id,
           price: p.resolvedAmount,
           amount: 0,
-          count: 0,
+          count: courseEnrollmentData.counts[id] || 0,
+          parentCourseId: null,
+          children: [],
         };
       }
       map[id].amount += p.resolvedAmount;
-      map[id].count += 1;
     });
 
     return Object.values(map)
@@ -271,8 +366,9 @@ const AdminStatsPage = () => {
         ...item,
         percentage: coursesTotalRevenue > 0 ? (item.amount / coursesTotalRevenue) * 100 : 0,
       }))
+      .filter((item) => !selectedCourseFilter || item.subjectId === selectedCourseFilter)
       .sort((a, b) => b.amount - a.amount);
-  }, [subjects, coursePayments, coursesTotalRevenue]);
+  }, [subjects, coursePayments, coursesTotalRevenue, selectedCourseFilter, courseEnrollmentData]);
 
   // METRIC TOTALS
   const totalRevenue = useMemo(() => {
@@ -793,6 +889,29 @@ const AdminStatsPage = () => {
 
         {activeTab === 'courses' ? (
           <>
+            <section className="bg-white rounded-2xl border border-gray-100 p-4 flex flex-wrap items-center gap-3">
+              <label className="text-xs font-black uppercase tracking-wider text-gray-500">
+                Rendimiento por curso
+              </label>
+              <div className="min-w-[16rem] flex-1">
+                <CustomSelectMenu
+                  value={selectedCourseFilter}
+                  onChange={setSelectedCourseFilter}
+                  options={courseFilterOptions}
+                  placeholder="Selecciona un curso"
+                  buttonClassName="!rounded-xl !border !border-gray-200 !bg-gray-50 !px-4 !py-2 text-sm font-bold"
+                />
+              </div>
+              {selectedCourseFilter && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCourseFilter('')}
+                  className="px-3 py-2 rounded-xl bg-gray-100 text-gray-600 text-xs font-bold"
+                >
+                  Limpiar filtro
+                </button>
+              )}
+            </section>
             <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6">
               <div className="bg-white rounded-3xl p-4 sm:p-6 border border-gray-100 shadow-sm flex items-start gap-3 sm:gap-4 relative overflow-hidden">
                 <div className="absolute top-0 left-0 w-2.5 h-full bg-purple-500" />
@@ -814,11 +933,11 @@ const AdminStatsPage = () => {
                   <CreditCard size={20} className="sm:w-6 sm:h-6" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider">Inscripciones Pagadas</p>
+                  <p className="text-[10px] font-black text-gray-400 uppercase tracking-wider">Estudiantes inscritos</p>
                   <h4 className="text-sm sm:text-xl font-extrabold text-gray-900 mt-1 truncate">
-                    {coursePayments.length} Pagos
+                    {enrolledStudentCount} Estudiantes
                   </h4>
-                  <p className="text-[10px] font-semibold text-gray-500 mt-0.5">Comprobantes aprobados</p>
+                  <p className="text-[10px] font-semibold text-gray-500 mt-0.5">Inscripciones actuales</p>
                 </div>
               </div>
 
@@ -861,6 +980,7 @@ const AdminStatsPage = () => {
                           </span>
                           <span className="shrink-0">{formatCurrency(course.amount)}</span>
                         </div>
+                        {(course.parentCourseId || course.children?.length > 0) && <p className="text-[10px] text-purple-700 font-semibold">{course.parentCourseId ? `Subcurso de ${subjects.find((item) => (item.courseId || item.subjectId) === course.parentCourseId)?.name || course.parentCourseId}` : 'Curso padre'}{course.children?.length ? ` · Subcursos: ${course.children.join(', ')}` : ''}</p>}
                         <div className="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden">
                           <div
                             className="bg-purple-600 h-full rounded-full transition-all duration-700"
@@ -868,7 +988,7 @@ const AdminStatsPage = () => {
                           />
                         </div>
                         <div className="flex justify-between text-[10px] text-gray-500 font-bold">
-                          <span>{course.count} inscripción(es) · Precio: {formatCurrency(course.price)}</span>
+                          <span>{course.count} estudiante(s) inscrito(s) · Precio: {formatCurrency(course.price)}</span>
                           <span className="text-purple-600 font-black">{course.percentage.toFixed(1)}%</span>
                         </div>
                       </div>
@@ -878,35 +998,32 @@ const AdminStatsPage = () => {
               </div>
 
               <div className="lg:col-span-7 bg-white rounded-[2rem] border border-gray-100 p-4 sm:p-6 shadow-sm">
-                <h3 className="text-base sm:text-lg font-extrabold text-gray-900">Pagos de cursos aprobados</h3>
+                <h3 className="text-base sm:text-lg font-extrabold text-gray-900">Estudiantes inscritos</h3>
                 <p className="text-xs text-gray-500 font-semibold mt-0.5 mb-5">
-                  Detalle de estudiantes inscritos mediante pago de curso
+                  Personas con inscripción activa según su perfil
                 </p>
 
-                {coursePayments.length === 0 ? (
+                {filteredCourseEnrollmentDetails.length === 0 ? (
                   <div className="rounded-2xl bg-gray-50 border border-gray-100 p-6 text-center text-xs sm:text-sm font-semibold text-gray-500">
-                    No hay pagos de cursos aprobados en este periodo.
+                    No hay estudiantes inscritos en los cursos seleccionados.
                   </div>
                 ) : (
                   <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
-                    {coursePayments.map((p) => (
+                    {filteredCourseEnrollmentDetails.map((enrollment) => (
                       <div
-                        key={p.paymentId}
+                        key={`${enrollment.studentKey}-${enrollment.courseId}`}
                         className="rounded-2xl bg-gray-50 border border-gray-100 p-3.5 flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
                           <p className="text-xs sm:text-sm font-black text-gray-900 truncate">
-                            {p.classTitle}
+                            {enrollment.courseName}
                           </p>
                           <p className="text-[11px] font-semibold text-gray-500 truncate">
-                            {getStudentName(p.studentEmail)} · {p.studentEmail}
-                          </p>
-                          <p className="text-[10px] font-bold text-gray-400 mt-0.5">
-                            Código: {p.classCode} · {formatDateTime(p.date || p.createdAt)}
+                            {enrollment.studentName} · {enrollment.email}
                           </p>
                         </div>
-                        <span className="text-sm font-black text-purple-600 shrink-0">
-                          {formatCurrency(p.resolvedAmount)}
+                        <span className="text-[10px] font-black text-purple-600 shrink-0 uppercase">
+                          {enrollment.courseId}
                         </span>
                       </div>
                     ))}

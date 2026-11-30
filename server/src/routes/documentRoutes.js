@@ -16,10 +16,10 @@ const {
   updateDocument,
   deleteDocument,
 } = require('../controllers/documentController');
-const { protect, adminOnly } = require('../middlewares/authMiddleware');
+const { protect, adminOnly, optionalAuth } = require('../middlewares/authMiddleware');
 const uploadDocument = require('../middlewares/uploadDocument');
 
-router.get('/', getDocuments);
+router.get('/', optionalAuth, getDocuments);
 router.get('/embed/:token/stream', getDocumentEmbedStreamByToken);
 router.get('/embed/:token', getDocumentEmbedByToken);
 router.get('/:docId/access-url', protect, getDocumentAccessUrl);
@@ -33,7 +33,7 @@ router.put(
 );
 router.post('/upload/complete', protect, adminOnly, completeDocumentUpload);
 router.get('/:docId/embed-token', protect, getDocumentEmbedToken);
-router.get('/:docId', getDocumentById);
+router.get('/:docId', optionalAuth, getDocumentById);
 router.post('/', protect, adminOnly, uploadDocument.single('file'), createDocument);
 router.put('/:docId', protect, adminOnly, updateDocument);
 router.delete('/:docId', protect, adminOnly, deleteDocument);

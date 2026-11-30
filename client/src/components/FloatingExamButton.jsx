@@ -4,10 +4,10 @@ import { ClipboardCheck, Lock } from 'lucide-react';
 
 const FloatingExamButton = ({
   onClick,
-  label = 'Práctica de Examen',
+  label = 'Simulador de Examen',
   ariaLabel,
   locked = false,
-  lockedMessage = 'Debes adquirir un curso para desbloquear la Práctica de Examen.',
+  lockedMessage = 'Debes adquirir un curso para desbloquear el Simulador de Examen.',
 }) => {
   const [host, setHost] = useState(null);
   const [showLockedTooltip, setShowLockedTooltip] = useState(false);

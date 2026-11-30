@@ -51,7 +51,10 @@ const buildResource = (doc) => {
     type,
     subjectId: String(doc?.subject?.subjectId || '').trim().toLowerCase(),
     category: doc?.subject?.name || 'General',
-    author: doc?.author || doc?.teacher || doc?.createdBy || 'Equipo Rosetta',
+    courses: doc?.courses || [],
+    isLocked: Boolean(doc?.isLocked),
+    accessOpen: Boolean(doc?.accessOpen),
+    author: doc?.author || doc?.teacher || doc?.createdBy || 'Rosetta',
     duration: doc?.duration || (type === 'pdf' ? 'Documento PDF' : 'Video'),
     thumbnail: doc?.thumbnail || (type === 'video' ? VIDEO_THUMB : DOCUMENT_THUMB),
     date: formattedDate,
@@ -155,13 +158,18 @@ const DocumentsPage = () => {
       documents.map((doc) => {
         const base = buildResource(doc);
         const subj = base.subjectId ? subjectsById[base.subjectId] : null;
-        const isCourseResource = Boolean(subj?.isCourse);
-        const isLocked = !isAdmin && isCourseResource && !userCourses.has(base.subjectId);
+        const isCourseResource = Boolean(base.courses?.length || subj?.isCourse);
+        const isLocked = !isAdmin && (base.isLocked || (isCourseResource && !base.accessOpen && (base.courses.length ? !base.courses.some((course) => userCourses.has(String(course.courseId || '').toLowerCase())) : !userCourses.has(base.subjectId))));
+        const unlockingCourses = base.courses.length
+          ? base.courses.map((course) => course.name || course.courseId).filter(Boolean)
+          : subj?.isCourse
+            ? [subj.name || base.subjectId]
+            : [];
         return {
           ...base,
           isCourseResource,
           isLocked,
-          courseName: subj?.name || base.category,
+          unlockingCourses,
         };
       }),
     [documents, subjectsById, isAdmin, userCourses]
@@ -455,7 +463,16 @@ const DocumentsPage = () => {
                     <div className="mb-5 rounded-2xl bg-gray-200/70 border border-gray-300/70 px-3.5 py-2.5 flex items-start gap-2 text-xs font-bold text-gray-600">
                       <Lock size={14} className="shrink-0 mt-0.5 text-gray-500" />
                       <span>
-                        Adquiere el curso "{res.courseName}" para desbloquear este recurso.
+                        Este recurso se desbloquea teniendo alguno de los siguientes cursos:
+                        <span className="mt-1 block">
+                          {res.unlockingCourses.length ? (
+                            res.unlockingCourses.map((courseName) => (
+                              <span key={courseName} className="block">{courseName}</span>
+                            ))
+                          ) : (
+                            <span className="block">{res.category}</span>
+                          )}
+                        </span>
                       </span>
                     </div>
                   ) : (

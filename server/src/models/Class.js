@@ -62,8 +62,12 @@ const classSchema = new mongoose.Schema(
       default: '',
     },
     subject: {
-      subjectId: { type: String, required: true },
-      name: { type: String, required: true },
+      subjectId: { type: String, lowercase: true, trim: true, required: true },
+      name: { type: String, trim: true, required: true },
+    },
+    courses: {
+      type: [{ courseId: { type: String, lowercase: true, trim: true }, name: { type: String, trim: true } }],
+      default: [],
     },
     adminEmail: {
       type: String,

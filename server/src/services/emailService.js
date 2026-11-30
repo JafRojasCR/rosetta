@@ -601,7 +601,7 @@ const sendPendingPaymentReviewEmail = async ({
     accent: '#f59e0b',
     rows: [
       { label: 'Estudiante', value: studentName || '--' },
-      { label: 'Clase', value: classCode || '--' },
+      { label: 'Codigo', value: classCode || '--' },
       { label: 'Monto', value: amountLabel },
       { label: 'Estado', value: status || 'pendiente' },
       { label: 'Pago ID', value: paymentId || '--' },
@@ -632,7 +632,7 @@ const sendApprovedPaymentNotificationEmail = async ({
     accent: '#10b981',
     rows: [
       { label: 'Estudiante', value: studentName || '--' },
-      { label: 'Clase', value: classCode || '--' },
+      { label: 'Codigo', value: classCode || '--' },
       { label: 'Monto', value: amountLabel },
       { label: 'Estado', value: 'aprobado' },
       { label: 'Pago ID', value: paymentId || '--' },
@@ -661,11 +661,11 @@ const sendStudentPaymentApprovedEmail = async ({
 
   const html = buildCalendarEmailShell({
     title: 'Tu pago fue aprobado',
-    subtitle: `Hola ${studentName || 'estudiante'}, ahora ya tienes acceso a tu clase pagada.`,
+    subtitle: `Hola ${studentName || 'estudiante'}, ahora ya tienes acceso al contenido.`,
     accent: '#10b981',
     rows: [
       { label: 'Pago ID', value: paymentId || '--' },
-      { label: 'Clase', value: classCode || '--' },
+      { label: 'Codigo', value: classCode || '--' },
       { label: 'Comprobante', value: billNumber || '--' },
       { label: 'Fecha', value: formatPaymentDate(paymentDate) },
       { label: 'Monto', value: amountLabel },
@@ -699,7 +699,7 @@ const sendStudentPaymentRejectedEmail = async ({
     accent: '#ef4444',
     rows: [
       { label: 'Pago ID', value: paymentId || '--' },
-      { label: 'Clase', value: classCode || '--' },
+      { label: 'Codigo', value: classCode || '--' },
       { label: 'Comprobante', value: billNumber || '--' },
       { label: 'Fecha', value: formatPaymentDate(paymentDate) },
       { label: 'Monto', value: amountLabel },

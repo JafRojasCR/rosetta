@@ -118,9 +118,8 @@ const ClassesPage = () => {
     const subjects = new Map();
 
     (classes || []).forEach((cls) => {
-      const name = String(cls.subject?.name || '').trim() || 'Sin materia';
-      const key = name.toLocaleLowerCase();
-      subjects.set(key, name);
+      const name = String(cls.subject?.name || '').trim();
+      if (name) subjects.set(name.toLocaleLowerCase(), name);
     });
 
     return [
@@ -137,13 +136,13 @@ const ClassesPage = () => {
       const currentStudentEntry = classStudents.find(
         (entry) => entry?.student?.email?.toLowerCase() === userEmail
       );
-      const subjectId = String(cls.subject?.subjectId || '').trim().toLowerCase();
+      const relatedCourseIds = (cls.courses || []).map((item) => String(item.courseId || '').trim().toLowerCase()).filter(Boolean);
       const unlockedByClass = classStudents.some(
         (entry) =>
           entry?.student?.email?.toLowerCase() === userEmail &&
           entry?.unlocked === true
       );
-      const unlocked = unlockedByClass || (Boolean(subjectId) && userCourses.has(subjectId));
+      const unlocked = unlockedByClass || relatedCourseIds.some((id) => userCourses.has(id));
 
       const dayMonth = formatDayMonth(cls.date);
       const title = String(cls.title || '').trim();
@@ -168,8 +167,7 @@ const ClassesPage = () => {
 
     return enriched
       .filter((cls) => {
-        const subjectName = String(cls.subject?.name || '').trim() || 'Sin materia';
-        if (selectedSubject && subjectName.toLocaleLowerCase() !== selectedSubject) return false;
+        if (selectedSubject && String(cls.subject?.name || '').trim().toLocaleLowerCase() !== selectedSubject) return false;
 
         const q = searchQuery.trim().toLowerCase();
         if (!q) return true;
@@ -505,16 +503,25 @@ const ClassesPage = () => {
                     <h3 className="text-lg sm:text-xl font-black text-gray-900 leading-tight">
                       {cls.displayTitle}
                     </h3>
-                    <span className="text-xs font-black text-blue-600 uppercase tracking-widest">
-                      {cls.subject?.name || 'Sin materia'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-x-2 text-xs font-black uppercase tracking-widest">
+                      <span className="text-blue-600">{cls.subject?.name || 'Sin materia'}</span>
+                      {cls.courses?.length > 0 && (
+                        <span className="text-purple-600 normal-case tracking-normal">
+                          <span aria-hidden="true">•</span> Forma parte de un curso
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-4">
-                  <span className="hidden sm:flex items-center gap-1.5 text-gray-400 font-bold text-sm tracking-tight">
-                    <Calendar size={14} />
-                    {cls.displayDateLong}
+                  
+                    <span className="flex flex-col">
+                      <span className="font-bold text-sm tracking-tight">{cls.displayDateLong}</span>
+                      <span className="text-[10px] font-semibold tracking-normal text-gray-400">
+                        Código: {cls.classCode}
+                      
+                    </span>
                   </span>
                   <div
                     className={`transition-all duration-300 ${
@@ -575,6 +582,22 @@ const ClassesPage = () => {
                           Materia: {cls.subject?.name || 'Sin materia'}
                         </span>
                       </div>
+
+                      {cls.courses?.length > 0 && (
+                        <div className="flex items-start gap-3 text-gray-700 bg-gray-50 p-4 rounded-2xl border border-gray-100">
+                          <BookOpen size={18} className="text-purple-500 shrink-0" />
+                          <div>
+                            <p className="text-xs font-black text-gray-400 uppercase tracking-widest mb-1">
+                              pertenece a los cursos:
+                            </p>
+                            <div className="text-sm font-bold tracking-tight space-y-1">
+                              {cls.courses.map((course) => (
+                                <p key={course.courseId || course.name}>{course.name}</p>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
                       <div className="flex items-center gap-3 text-gray-700 bg-gray-50 p-4 rounded-2xl border border-gray-100">
                         <Calendar size={18} className="text-blue-500" />

@@ -1,5 +1,6 @@
 const Document = require('../models/Document');
 const Subject = require('../models/Subject');
+const Course = require('../models/Course');
 const Student = require('../models/Student');
 const { success, error } = require('../utils/apiResponse');
 const Joi = require('joi');
@@ -203,11 +204,15 @@ const canUserAccessDocument = async (doc, reqUser) => {
   if (!doc) return false;
   if (reqUser?.role === 'admin') return true;
 
-  const subjectId = String(doc?.subject?.subjectId || '').trim().toLowerCase();
-  if (!subjectId) return true;
-
-  const courseSubject = await Subject.findOne({ subjectId, isCourse: true }).select('_id').lean();
-  if (!courseSubject) return true;
+  if (doc.accessOpen) return true;
+  const courseIds = (Array.isArray(doc.courses) ? doc.courses.map((item) => item.courseId) : [])
+    .map((id) => String(id || '').trim().toLowerCase()).filter(Boolean);
+  if (!courseIds.length) return true;
+  const [newCourses, legacyCourses] = await Promise.all([
+    Course.find({ courseId: { $in: courseIds } }).select('courseId').lean(),
+    Subject.collection.find({ subjectId: { $in: courseIds }, isCourse: true }).project({ subjectId: 1 }).toArray(),
+  ]);
+  const validIds = new Set([...newCourses.map((item) => item.courseId), ...legacyCourses.map((item) => item.subjectId)]);
 
   const email = String(reqUser?.email || '').trim().toLowerCase();
   if (!email) return false;
@@ -215,7 +220,7 @@ const canUserAccessDocument = async (doc, reqUser) => {
   const student = await Student.findOne({ email }).select('cursos').lean();
   if (!student || !Array.isArray(student.cursos)) return false;
 
-  return student.cursos.some((c) => String(c || '').trim().toLowerCase() === subjectId);
+  return student.cursos.some((c) => validIds.has(String(c || '').trim().toLowerCase()));
 };
 
 // GET /api/documents
@@ -226,9 +231,13 @@ const getDocuments = async (req, res) => {
     if (subjectId) filter['subject.subjectId'] = subjectId;
 
     const documents = await Document.find(filter).sort({ date: -1 }).lean();
-    const mapped = documents.map((doc) => ({
-      ...doc,
-      fileUrl: isGcsDocument(doc) ? buildDocumentAccessApiUrl(doc.docId, 'download') : doc.fileUrl,
+    const mapped = await Promise.all(documents.map(async (doc) => {
+      const allowed = await canUserAccessDocument(doc, req.user);
+      return {
+        ...doc,
+        isLocked: !allowed,
+        fileUrl: !allowed ? '' : (isGcsDocument(doc) ? buildDocumentAccessApiUrl(doc.docId, 'download') : doc.fileUrl),
+      };
     }));
 
     return success(res, mapped);
@@ -242,6 +251,8 @@ const getDocumentById = async (req, res) => {
   try {
     const doc = await Document.findOne({ docId: req.params.docId }).lean();
     if (!doc) return error(res, 'Documento no encontrado.', 404);
+    const allowed = await canUserAccessDocument(doc, req.user);
+    if (!allowed) return error(res, 'Debes pertenecer a uno de los cursos asignados para acceder a este recurso.', 403);
     const mapped = {
       ...doc,
       fileUrl: isGcsDocument(doc) ? buildDocumentAccessApiUrl(doc.docId, 'download') : doc.fileUrl,
@@ -410,7 +421,9 @@ const createDocument = async (req, res) => {
     subject: Joi.object({
       subjectId: Joi.string().required(),
       name: Joi.string().required(),
-    }).required(),
+    }).optional(),
+    courses: Joi.array().items(Joi.object({ courseId: Joi.string().required(), name: Joi.string().required() })).default([]),
+    accessOpen: Joi.boolean().default(false),
     fileUrl: Joi.string().uri().allow('').optional(),
     driveFileId: Joi.string().allow('').optional(),
     storageObjectKey: Joi.string().allow('').optional(),
@@ -457,9 +470,11 @@ const createDocument = async (req, res) => {
     const type = String(mimeType || '').startsWith('video/') ? 'video' : 'pdf';
 
     const docId = `DOC-${Date.now()}`;
+    const selectedCourses = value.courses || [];
     const doc = await Document.create({
       docId,
       ...value,
+      courses: selectedCourses,
       type,
       date: new Date(),
       fileUrl: fileUrl || buildDocumentAccessApiUrl(docId, 'download'),
@@ -546,23 +561,81 @@ const updateDocument = async (req, res) => {
     subject: Joi.object({
       subjectId: Joi.string().required(),
       name: Joi.string().required(),
-    }).optional(),
+    }).allow(null).optional(),
+    courses: Joi.array().items(Joi.object({ courseId: Joi.string().required(), name: Joi.string().required() })).optional(),
+    accessOpen: Joi.boolean().optional(),
+    storageObjectKey: Joi.string().trim().min(1).optional(),
+    storageProvider: Joi.string().valid('gcs').optional(),
+    mimeType: Joi.string().trim().min(1).optional(),
   });
 
   const { error: validationError, value } = schema.validate(req.body);
   if (validationError) return error(res, validationError.details[0].message, 400);
 
+  const replacementObjectKey = String(value.storageObjectKey || '').trim();
+  const replacingFile = Boolean(replacementObjectKey);
+  if (replacingFile && (!value.mimeType || value.storageProvider !== 'gcs')) {
+    return error(res, 'Se requiere el tipo de archivo y almacenamiento GCS para reemplazar el recurso.', 400);
+  }
+
+  let doc;
+  let updatedDoc;
   try {
-    const doc = await Document.findOneAndUpdate(
+    doc = await Document.findOne({ docId: req.params.docId });
+    if (!doc) {
+      if (replacingFile) await deleteFileFromGcs(replacementObjectKey);
+      return error(res, 'Documento no encontrado.', 404);
+    }
+
+    if (replacingFile && !(await ensureObjectExists(replacementObjectKey))) {
+      return error(res, 'No se encontró el archivo nuevo en Cloud Storage.', 404);
+    }
+
+    const updateData = { ...value };
+    delete updateData.mimeType;
+
+    if (replacingFile) {
+      updateData.storageObjectKey = replacementObjectKey;
+      updateData.storageProvider = 'gcs';
+      updateData.driveFileId = '';
+      updateData.type = String(value.mimeType).toLowerCase().startsWith('video/') ? 'video' : 'pdf';
+      updateData.fileUrl = buildDocumentAccessApiUrl(doc.docId, 'download');
+    }
+
+    updatedDoc = await Document.findOneAndUpdate(
       { docId: req.params.docId },
-      value,
+      updateData,
       { new: true, runValidators: true }
     );
-    if (!doc) return error(res, 'Documento no encontrado.', 404);
-    return success(res, doc, 'Documento actualizado exitosamente');
+    if (!updatedDoc) {
+      if (replacingFile) await deleteFileFromGcs(replacementObjectKey);
+      return error(res, 'Documento no encontrado.', 404);
+    }
   } catch (err) {
+    if (replacingFile && replacementObjectKey !== doc?.storageObjectKey) {
+      try {
+        await deleteFileFromGcs(replacementObjectKey);
+      } catch (cleanupError) {
+        return error(res, `No se pudo actualizar el recurso y tampoco limpiar el archivo nuevo: ${cleanupError.message}`, 500);
+      }
+    }
     return error(res, err.message);
   }
+
+  if (replacingFile && replacementObjectKey !== doc.storageObjectKey) {
+    try {
+      if (isGcsDocument(doc)) {
+        await deleteFileFromGcs(doc.storageObjectKey);
+      } else {
+        const previousDriveFileId = doc.driveFileId || extractGoogleDriveFileId(doc.fileUrl || '');
+        if (previousDriveFileId) await deleteFileFromGoogleDrive(previousDriveFileId);
+      }
+    } catch (err) {
+      return error(res, `El recurso se actualizó, pero no se pudo eliminar el archivo anterior: ${err.message}`, 500);
+    }
+  }
+
+  return success(res, updatedDoc, 'Documento actualizado exitosamente');
 };
 
 // DELETE /api/documents/:docId (admin)
