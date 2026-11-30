@@ -466,9 +466,9 @@ const CourseInfoPage = () => {
                   </p>
                 </div>
                 <div className="pt-3 border-t border-white/15 flex items-center justify-between text-xs font-bold">
-                  <span>16 Sesiones Semanales</span>
+                  <span>16 Sesiones semanales de 3 horas</span>
                   <span className="bg-emerald-400 text-slate-900 px-3 py-1 rounded-full font-black">
-                    Y BENEFICIOS
+                    
                   </span>
                 </div>
               </div>
@@ -576,7 +576,7 @@ const CourseInfoPage = () => {
           <div className="rounded-2xl border border-blue-100 bg-blue-50 px-5 py-4 flex items-start gap-3">
             <CheckCircle2 size={18} className="text-blue-600 shrink-0 mt-0.5" />
             <p className="text-sm font-semibold text-blue-800">
-              Después de que te inscribas podrás escoger el horario de tu escogencia, no hay límite de cupos por horario.
+              Después de que te inscribas podrás escoger el horario de tu preferencia, no hay límite de cupos por horario.
             </p>
           </div>
         </section>
