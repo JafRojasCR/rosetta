@@ -962,7 +962,7 @@ const AdminQuestionsPage = () => {
                         </div>
                       )}
 
-                      <p className="text-gray-900 font-semibold text-sm sm:text-base whitespace-pre-line">
+                      <p className="text-gray-900 font-semibold text-sm sm:text-base whitespace-pre-wrap">
                         {item.pregunta}
                       </p>
 
@@ -996,7 +996,7 @@ const AdminQuestionsPage = () => {
                       {item.explicacion && (
                         <div className="bg-white border border-gray-200 rounded-xl p-3 text-xs text-gray-600 flex items-start gap-2">
                           <HelpCircle size={15} className="text-blue-600 flex-shrink-0 mt-0.5" />
-                          <span>{item.explicacion}</span>
+                          <span className="whitespace-pre-wrap">{item.explicacion}</span>
                         </div>
                       )}
                     </div>

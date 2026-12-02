@@ -1034,7 +1034,7 @@ const ExamPracticePage = () => {
                     </div>
                   )}
 
-                  <h3 className="text-lg sm:text-xl text-gray-800 leading-relaxed font-semibold whitespace-pre-line">
+                  <h3 className="text-lg sm:text-xl text-gray-800 leading-relaxed font-semibold whitespace-pre-wrap">
                     {currentQ?.pregunta}
                   </h3>
 
@@ -1213,7 +1213,7 @@ const ExamPracticePage = () => {
                               />
                             </div>
                           )}
-                          <h4 className="text-base sm:text-lg text-gray-800 font-semibold leading-relaxed whitespace-pre-line">
+                          <h4 className="text-base sm:text-lg text-gray-800 font-semibold leading-relaxed whitespace-pre-wrap">
                             {q.pregunta}
                           </h4>
                         </div>
@@ -1263,7 +1263,9 @@ const ExamPracticePage = () => {
                           <p className="flex items-center gap-2 text-blue-600 font-black text-xs uppercase tracking-wider mb-2">
                             <HelpCircle size={14} /> Explicación Académica
                           </p>
-                          <p className="text-sm text-gray-700 leading-relaxed">{q.explicacion}</p>
+                          <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">
+                            {q.explicacion}
+                          </p>
                         </div>
                       )}
                     </div>
