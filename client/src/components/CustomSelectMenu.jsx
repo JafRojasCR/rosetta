@@ -149,8 +149,8 @@ const CustomSelectMenu = ({
                             </p>
                           ) : null}
                           {option.code ? (
-                            <span className="ml-auto inline-flex items-center bg-gray-100 text-gray-600 text-[10px] font-black px-2.5 py-1 rounded-full whitespace-nowrap">
-                              <span>Código:</span>{' '}
+                            <span className="ml-auto inline-flex items-center gap-1 bg-gray-100 text-gray-600 text-[9px] font-black px-2.5 py-1 rounded-full whitespace-nowrap">
+                              <span>Código:&nbsp;</span>{' '}
                               <span className={codeValueClassName}>{option.code}</span>
                             </span>
                           ) : null}

@@ -281,7 +281,7 @@ const PaymentsPage = () => {
             )}
           </span>
         ),
-        description: `${course.parentCourseId ? 'Subcurso' : 'Curso'} • ${Number(course.price || 0).toLocaleString('es-CR')} CRC${course.isFull ? ' • CUPOS AGOTADOS' : hasFewCourseSeats(course) ? ` • ¡Importante! Últimos ${course.availableSeats} cupos` : ''}`,
+        description: `${Number(course.price || 0).toLocaleString('es-CR')} CRC${course.isFull ? ' • CUPOS AGOTADOS' : hasFewCourseSeats(course) ? ` • ¡Importante! Últimos ${course.availableSeats} cupos` : ''}`,
         code: course.code,
         disabled: Boolean(course.isFull),
         descriptionClassName: hasFewCourseSeats(course) ? '!text-emerald-700 font-black' : '',
