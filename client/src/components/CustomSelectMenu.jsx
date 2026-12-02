@@ -11,6 +11,7 @@ const CustomSelectMenu = ({
   emptyMessage = 'No hay opciones disponibles',
   buttonClassName = '',
   menuClassName = '',
+  codeValueClassName = 'font-black',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isMenuEntered, setIsMenuEntered] = useState(false);
@@ -149,7 +150,8 @@ const CustomSelectMenu = ({
                           ) : null}
                           {option.code ? (
                             <span className="ml-auto inline-flex items-center bg-gray-100 text-gray-600 text-[10px] font-black px-2.5 py-1 rounded-full whitespace-nowrap">
-                              Código: {option.code}
+                              <span>Código:</span>{' '}
+                              <span className={codeValueClassName}>{option.code}</span>
                             </span>
                           ) : null}
                         </div>

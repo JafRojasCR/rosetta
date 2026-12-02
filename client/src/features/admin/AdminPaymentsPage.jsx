@@ -209,7 +209,12 @@ const AdminPaymentsPage = () => {
 
     const filtered = (payments || []).filter((payment) => {
       const cls = classesByCode[String(payment.classCode || '').trim()];
-      const subjectName = getClassSubject(cls);
+      const courseSubject = subjectsById[String(payment.classCode || '').trim().toLowerCase()];
+      const isCoursePayment =
+        payment.paymentType === 'course' || (!cls && Boolean(courseSubject));
+      const subjectName = isCoursePayment
+        ? courseSubject?.name || 'Curso'
+        : getClassSubject(cls);
       const studentName = getStudentDisplayName(payment.studentEmail);
       const haystack = `${payment.paymentId} ${payment.studentEmail} ${studentName} ${payment.classCode} ${subjectName}`.toLowerCase();
       return loweredQuery ? haystack.includes(loweredQuery) : true;
@@ -232,7 +237,7 @@ const AdminPaymentsPage = () => {
 
       return sortOrder === 'asc' ? comparison : comparison * -1;
     });
-  }, [payments, classesByCode, sortBy, sortOrder, query, studentsByEmail]);
+  }, [payments, classesByCode, subjectsById, sortBy, sortOrder, query, studentsByEmail]);
 
   const handleStatusUpdate = async (paymentId, status) => {
     if (!paymentId) return;
@@ -619,7 +624,7 @@ const AdminPaymentsPage = () => {
                 <input
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Buscar por clase, estudiante o materia"
+                  placeholder="Buscar por curso, clase, estudiante o materia"
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 text-xs sm:text-sm font-semibold text-gray-700 outline-none focus:border-blue-500"
                 />
               </div>
@@ -635,6 +640,9 @@ const AdminPaymentsPage = () => {
               ) : (
                 sortablePayments.map((payment) => {
                   const cls = classesByCode[String(payment.classCode || '').trim()];
+                  const courseSubject = subjectsById[String(payment.classCode || '').trim().toLowerCase()];
+                  const isCoursePayment =
+                    payment.paymentType === 'course' || (!cls && Boolean(courseSubject));
                   const isApproved = payment.status === 'aprobado';
                   const isExpanded = isApproved && expandedRegisteredId === payment.paymentId;
                   const statusStyles =
@@ -660,9 +668,13 @@ const AdminPaymentsPage = () => {
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="text-xs sm:text-sm font-black text-gray-900 truncate">{payment.classCode} · {cls?.title || 'Clase'}</p>
+                            <p className="text-xs sm:text-sm font-black text-gray-900 truncate">
+                              {payment.classCode} · {isCoursePayment ? 'Curso' : cls?.title || 'Clase'}
+                            </p>
                             <p className="text-xs font-semibold text-gray-500 truncate">{getStudentDisplayName(payment.studentEmail)}</p>
-                            <p className="text-xs font-semibold text-gray-500">{getClassSubject(cls)}</p>
+                            <p className="text-xs font-semibold text-gray-500">
+                              {isCoursePayment ? courseSubject?.name || payment.classCode : getClassSubject(cls)}
+                            </p>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <span className={`px-2 py-1 rounded-lg border text-[10px] font-black uppercase ${statusStyles}`}>

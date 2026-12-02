@@ -661,6 +661,7 @@ const PaymentsPage = () => {
                       }
                       disabled={availableCourseOptions.length === 0}
                       buttonClassName="px-6 py-4"
+                      codeValueClassName="font-normal"
                     />
                   </div>
 
@@ -685,6 +686,7 @@ const PaymentsPage = () => {
                     }
                     disabled={availableClassOptions.length === 0}
                     buttonClassName="px-6 py-4"
+                    codeValueClassName="font-normal"
                   />
 
                   {rejectedClassCodes.size > 0 ? (
