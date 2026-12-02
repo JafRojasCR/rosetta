@@ -713,14 +713,14 @@ const PaymentsPage = () => {
 
                       <div className="relative z-10 space-y-6">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-blue-200">
+                          <div className="w-10 h-10 shrink-0 aspect-square bg-blue-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-blue-200">
                             <Info size={18} />
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <span className="text-[10px] font-black text-blue-600/60 uppercase tracking-[0.2em] block leading-none mb-1">
                               Detalles de sesión
                             </span>
-                            <h4 className="text-2xl font-black text-gray-900 leading-none">
+                            <h4 className="text-xl font-black text-gray-900 leading-tight break-words">
                               {selectedClassData.topic}
                             </h4>
                           </div>
@@ -796,14 +796,14 @@ const PaymentsPage = () => {
                     >
                       <div className="relative z-10 space-y-5">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-purple-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-purple-200">
+                          <div className="w-10 h-10 shrink-0 aspect-square bg-purple-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-purple-200">
                             <BookOpen size={18} />
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <span className="text-[10px] font-black text-purple-600/70 uppercase tracking-[0.2em] block leading-none mb-1">
                               Inscripción a Curso
                             </span>
-                            <h4 className="text-2xl font-black text-gray-900 leading-none">
+                            <h4 className="text-xl font-black text-gray-900 leading-tight break-words">
                               {selectedCourseData.name}
                             </h4>
                           </div>
