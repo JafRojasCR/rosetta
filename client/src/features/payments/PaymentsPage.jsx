@@ -86,6 +86,12 @@ const formatTime = (value) => {
   });
 };
 
+const normalizeSearchText = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .trim()
+  .toLowerCase();
+
 const PaymentsPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -242,7 +248,7 @@ const PaymentsPage = () => {
       }
     });
 
-    const searchTerm = paymentOptionSearch.trim().toLowerCase();
+    const searchTerm = normalizeSearchText(paymentOptionSearch);
     return orderedCourses
       .filter((course) => {
         if (!searchTerm) return true;
@@ -257,7 +263,7 @@ const PaymentsPage = () => {
           course.code,
           course.parentCourseId,
           parentCourse?.name,
-        ].some((value) => String(value || '').toLowerCase().includes(searchTerm));
+        ].some((value) => normalizeSearchText(value).includes(searchTerm));
       })
       .map((course) => ({
         value: course.code,
@@ -306,7 +312,7 @@ const PaymentsPage = () => {
 
   const availableClassOptions = useMemo(
     () => {
-      const searchTerm = paymentOptionSearch.trim().toLowerCase();
+      const searchTerm = normalizeSearchText(paymentOptionSearch);
       return availableClassesToPay
         .filter((item) => {
           if (!searchTerm) return true;
@@ -317,7 +323,7 @@ const PaymentsPage = () => {
             item.subject,
             item.tutoredStudentName,
             ...(item.courses || []),
-          ].some((value) => String(value || '').toLowerCase().includes(searchTerm));
+          ].some((value) => normalizeSearchText(value).includes(searchTerm));
         })
         .map((item) => ({
           value: item.code,
@@ -633,29 +639,6 @@ const PaymentsPage = () => {
                 </div>
 
                 <div className="space-y-3 relative">
-                  <label className="text-xs font-black text-gray-400 uppercase tracking-widest ml-1">
-                    Clase a pagar
-                  </label>
-                  <CustomSelectMenu
-                    value={selectedClassCode}
-                    onChange={(nextValue) => {
-                      setSelectedClassCode(nextValue);
-                      setSelectedCourseCode('');
-                      setPaymentOptionSearch('');
-                      setError('');
-                    }}
-                    options={availableClassOptions}
-                    placeholder={
-                      availableClassesToPay.length === 0
-                        ? 'No hay clases disponibles para pagar'
-                        : availableClassOptions.length === 0 && paymentOptionSearch.trim() !== ''
-                          ? 'No hay clases que coincidan con la búsqueda'
-                          : 'Seleccionar clase'
-                    }
-                    disabled={availableClassOptions.length === 0}
-                    buttonClassName="px-6 py-4"
-                  />
-
                   <div className="space-y-3 pt-2">
                     <label className="text-xs font-black text-gray-400 uppercase tracking-widest ml-1 block">
                       Cursos
@@ -680,6 +663,29 @@ const PaymentsPage = () => {
                       buttonClassName="px-6 py-4"
                     />
                   </div>
+
+                  <label className="text-xs font-black text-gray-400 uppercase tracking-widest ml-1">
+                    Clase a pagar
+                  </label>
+                  <CustomSelectMenu
+                    value={selectedClassCode}
+                    onChange={(nextValue) => {
+                      setSelectedClassCode(nextValue);
+                      setSelectedCourseCode('');
+                      setPaymentOptionSearch('');
+                      setError('');
+                    }}
+                    options={availableClassOptions}
+                    placeholder={
+                      availableClassesToPay.length === 0
+                        ? 'No hay clases disponibles para pagar'
+                        : availableClassOptions.length === 0 && paymentOptionSearch.trim() !== ''
+                          ? 'No hay clases que coincidan con la búsqueda'
+                          : 'Seleccionar clase'
+                    }
+                    disabled={availableClassOptions.length === 0}
+                    buttonClassName="px-6 py-4"
+                  />
 
                   {rejectedClassCodes.size > 0 ? (
                     <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs sm:text-sm font-semibold text-red-700 flex items-start gap-2">
