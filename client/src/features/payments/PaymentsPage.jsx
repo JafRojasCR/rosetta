@@ -814,7 +814,6 @@ const PaymentsPage = () => {
                             Detalle requerido en el SINPE
                           </span>
                           <div className="flex items-center gap-2 text-purple-700 font-black text-sm">
-                            <Hash size={14} />
                             {selectedCourseData.code}
                           </div>
                           <p className="text-xs font-medium text-gray-500">
@@ -856,7 +855,7 @@ const PaymentsPage = () => {
 
                         <div className="pt-3 flex items-center justify-between border-t border-purple-100">
                           <span className="text-sm font-bold text-gray-400">Total a pagar:</span>
-                          <span className="text-2xl font-black text-purple-600 tracking-tight">
+                          <span className="text-[1.2rem] font-black text-purple-600 tracking-tight">
                             {Number(selectedCourseData.price || 0).toLocaleString('es-CR')} <small className="text-xs">CRC</small>
                           </span>
                         </div>
